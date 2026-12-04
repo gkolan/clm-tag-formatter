@@ -1,0 +1,979 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Privacy: the page may not send data anywhere (no fetch, XHR, WebSocket, beacon or form posts) and loads nothing from other sites. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>CLM Tag Formatter: format and validate DocuSign CLM merge tags</title>
+<meta name="author" content="Gautam Kolan">
+<meta name="description" content="Free tool to format, indent and validate DocuSign CLM Word merge tags (&lt;# #&gt;), with one-click fixes and sample data checks.">
+<link rel="canonical" href="https://gkolan.github.io/clm-tag-formatter/">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<!-- Link previews (LinkedIn, Slack, Teams, X, iMessage...): these need full URLs -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CLM Tag Formatter">
+<meta property="og:title" content="CLM Tag Formatter: format and validate DocuSign CLM merge tags">
+<meta property="og:description" content="Free tool to format, indent and validate DocuSign CLM Word merge tags (&lt;# #&gt;), with one-click fixes and sample data checks.">
+<meta property="og:url" content="https://gkolan.github.io/clm-tag-formatter/">
+<meta property="og:image" content="https://gkolan.github.io/clm-tag-formatter/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CLM Tag Formatter: indented, color-matched DocuSign CLM merge tags">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CLM Tag Formatter: format and validate DocuSign CLM merge tags">
+<meta name="twitter:description" content="Free tool to format, indent and validate DocuSign CLM Word merge tags (&lt;# #&gt;), with one-click fixes and sample data checks.">
+<meta name="twitter:image" content="https://gkolan.github.io/clm-tag-formatter/social-card.png">
+<meta name="twitter:image:alt" content="CLM Tag Formatter: indented, color-matched DocuSign CLM merge tags">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "CLM Tag Formatter",
+  "url": "https://gkolan.github.io/clm-tag-formatter/",
+  "description": "Free tool to format, indent and validate DocuSign CLM Word merge tags (<# #>), with one-click fixes and sample data checks.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Any (web browser)",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "image": "https://gkolan.github.io/clm-tag-formatter/social-card.png",
+  "author": {
+    "@type": "Person",
+    "name": "Gautam Kolan",
+    "url": "https://gautamkolan.com"
+  },
+  "codeRepository": "https://github.com/gkolan/clm-tag-formatter",
+  "featureList": [
+    "Indent and color-match DocuSign CLM merge tags",
+    "Validate tags, attributes and XPath",
+    "One-click fixes",
+    "Check Select paths against sample XML",
+    "Check Word table and list placement",
+    "Plain-text copy back to Word"
+  ]
+}
+</script>
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<style>
+  /* Flat, square, quiet chrome so the code stands out; one accent. Light and dark from one set of tokens
+     (light-dark() follows the system, or the theme button). Every text color meets WCAG 2 AA (4.5:1),
+     checked by test.html in both themes, rest and hover. */
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f4f5f7, #0f1115); --panel: light-dark(#ffffff, #16191e); --well: light-dark(#ffffff, #0f1115);
+    --raise: light-dark(#eef0f3, #1e2228); --hover: light-dark(#e3e6eb, #262b33);
+    --line: light-dark(#dde0e5, #262a31); --edge: light-dark(#8a919c, #646c78); /* edge: 3:1 for control borders */
+    --ink: light-dark(#14171c, #e7e9ec); --muted: light-dark(#454c57, #aab1bd); --soft: light-dark(#4f5661, #9ca3af);
+    --accent: light-dark(#3346c8, #9aa9ff); --accent-ink: light-dark(#ffffff, #0f1115);
+    --red: light-dark(#b42318, #ff8a80); --green: light-dark(#17723a, #5fd38a);
+    --doc: light-dark(#2d2924, #ece5d8);
+    /* pair colors cycle by depth; Suppress uses the accent; ordinary tags a neutral steel */
+    --c0: light-dark(#784800, #f0c35a); --c1: light-dark(#6c2ec4, #c9a6ff); --c2: light-dark(#055866, #5ad0df);
+    --cn: light-dark(#36506f, #a9bcd9);
+    --attr-mix: light-dark(#4f5661, #9ca3af); --val-mix: light-dark(#1f242b, #d6dae1);
+    --accent-wash: color-mix(in srgb, var(--accent) 12%, transparent);
+    --red-wash: color-mix(in srgb, var(--red) 12%, transparent); --green-wash: color-mix(in srgb, var(--green) 12%, transparent);
+    --r: 2px;
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto auto 1fr auto auto; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+  .small { font-size: 12px; color: var(--muted); }
+  /* icons: stroke drawn in the current text color, so they match every theme and state */
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  button { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* top bar */
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .mark { width: 28px; height: 28px; border-radius: var(--r); display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 11px var(--mono); }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.2; }
+  /* privacy promise, enforced by the Content-Security-Policy in <head> */
+  .local { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 7px; border-radius: var(--r); background: var(--green-wash); color: var(--green); font-weight: 600; white-space: nowrap; cursor: help; }
+  .local .i { width: 13px; height: 13px; }
+  .spacer { flex: 1; }
+  button { font: 600 13px var(--sans); padding: 6px 12px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--panel); color: var(--ink); cursor: pointer; white-space: nowrap; }
+  button:hover { background: var(--hover); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #theme { min-width: 84px; }
+
+  /* live summary: one line, status first */
+  .summary { display: flex; align-items: center; gap: 20px; padding: 10px 20px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .summary b { color: var(--ink); font: 600 13px var(--mono); }
+  #summary { display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px; border-radius: var(--r); background: var(--raise); color: var(--muted); }
+  #summary b { color: inherit; font-family: var(--sans); }
+  #summary.ok { background: var(--green-wash); color: var(--green); }
+  #summary.bad { background: var(--red-wash); color: var(--red); cursor: pointer; }
+  #s-fixed b { color: var(--muted); font: 400 13px var(--sans); }
+
+  /* panels, captioned as steps */
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; padding: 0 20px; }
+  .panel { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--panel); }
+  .cap { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
+  .step { width: 20px; height: 20px; flex: none; border-radius: var(--r); display: grid; place-items: center; font: 700 11px var(--sans); background: var(--accent-wash); color: var(--accent); }
+  .cap strong { font-size: 13px; font-weight: 600; }
+  .cap-i { color: var(--muted); margin-right: -4px; }
+  .cap .small { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+  .max { flex: none; justify-content: center; width: 26px; height: 24px; padding: 0; margin-left: 4px; font-size: 14px; line-height: 1; background: transparent; border-color: transparent; color: var(--muted); }
+  .max:hover, .max[aria-pressed="true"] { border-color: var(--edge); background: var(--raise); color: var(--ink); }
+  /* one panel maximized: it takes the full width, the other hides */
+  #panels[data-max] { grid-template-columns: 1fr; }
+  #panels[data-max="in"] > .panel:last-child, #panels[data-max="out"] > .panel:first-child { display: none; }
+  .dots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+  .dots i { width: 8px; height: 8px; }
+  .code { margin: 0; padding: 12px 0; overflow: auto; font: 13px/20px var(--mono); white-space: pre; tab-size: 4; background: var(--well); }
+  textarea.code { width: 100%; height: 100%; padding-left: 16px; color: var(--ink); border: 0; resize: none; outline: none; }
+  textarea.code:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+  textarea.code::placeholder { color: var(--soft); font-family: var(--sans); line-height: 1.8; }
+
+  /* output lines line up 1:1 with input lines; gutter shows the number */
+  .ln { min-height: 20px; padding-right: 16px; }
+  .ln::before { content: attr(data-n); display: inline-block; width: 46px; padding-right: 12px; margin-right: 8px; text-align: right; color: var(--soft); border-right: 2px solid transparent; cursor: copy; }
+  .ln.has-err { background: var(--red-wash); }
+  .ln.has-err::before { color: var(--red); border-right-color: var(--red); }
+  .ln.flash { animation: flash 1.2s; }
+  @keyframes flash { from { background: var(--accent-wash); } to { background: transparent; } }
+  .empty { padding: 44px 32px; white-space: normal; font-family: var(--sans); color: var(--muted); line-height: 1.7; }
+  .empty strong { display: block; margin-bottom: 6px; font-size: 18px; font-weight: 600; color: var(--ink); }
+
+  /* issues */
+  #status { max-height: 26vh; overflow: auto; margin: 12px 20px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+  #status:empty { display: none; }
+  #status .cap { position: sticky; top: 0; background: var(--panel); }
+  #status .step { background: var(--red-wash); color: var(--red); }
+  #status .step .i { width: 13px; height: 13px; }
+  .fix .i { width: 14px; height: 14px; }
+  .issue { display: flex; align-items: center; gap: 14px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+  .issue:last-child { border-bottom: 0; }
+  .issue:hover { background: var(--raise); cursor: pointer; }
+  .issue .jump { font: 600 12px/20px var(--mono); color: var(--red); min-width: 60px; padding: 0 4px; text-align: left; border: 0; background: none; }
+  .issue .jump:hover { text-decoration: underline; }
+  .issue span { flex: 1; }
+  .fix { flex: none; padding: 2px 10px; font-size: 12px; color: var(--accent); border-color: var(--accent); background: transparent; }
+  .fix:hover { background: var(--accent-wash); }
+  .cap .fix { margin-left: 8px; }
+
+  /* syntax: only block pairs (Repeat, Conditional, Group, TrackedContent + End) get a pair color */
+  .b0 { color: var(--c0); } .b1 { color: var(--c1); } .b2 { color: var(--c2); } .bn { color: var(--soft); } .bs { color: var(--accent); } .xb { color: var(--ink); }
+  i.b0 { background: var(--c0); } i.b1 { background: var(--c1); } i.b2 { background: var(--c2); } i.bs { background: var(--accent); }
+  /* Word text reads as prose (sans, warm); tags read as code (mono, cool) */
+  .doc { font-family: var(--sans); font-size: 13.5px; color: var(--doc); }
+  .name { font-weight: 600; } .tn { color: var(--cn); } .q { color: var(--soft); }
+  /* each tag is one unit: attributes and values are muted tints of the tag's own color, the name stays strongest */
+  .t-b0 { --tone: var(--c0); } .t-b1 { --tone: var(--c1); } .t-b2 { --tone: var(--c2); } .t-bs { --tone: var(--accent); } .t-tn { --tone: var(--cn); }
+  /* at rest a faint wash; the outline is saved for hover, so the hovered pair is the only thing boxed */
+  [class^="t-"] { background: color-mix(in srgb, var(--tone) 6%, transparent); border-radius: var(--r); padding: 1px 2px; }
+  .attr { color: color-mix(in srgb, var(--tone, var(--soft)) 55%, var(--attr-mix)); }
+  .val { color: color-mix(in srgb, var(--tone, var(--ink)) 40%, var(--val-mix)); }
+  [data-id] { cursor: copy; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 7px 14px; border-radius: var(--r); background: var(--ink); color: var(--panel); font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.25); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .hl { background: color-mix(in srgb, var(--tone, var(--accent)) 12%, transparent) !important; outline: 1px solid var(--tone, var(--accent)); }
+  .err { text-decoration: wavy underline var(--red); text-underline-offset: 3px; }
+  .err .b0, .err .b1, .err .b2, .err .bn, .err .bs { color: var(--red); }
+  /* hovering a Suppress tag outlines the line it would remove */
+  .ln.scope { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
+  .ctx { outline: 1px dashed var(--muted); }
+  /* site footer: a bar that mirrors the header and closes the page.
+     One line: who built it and the disclaimer on the left, where to go next on the right. */
+  .site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; margin-top: 12px; padding: 10px 20px;
+          border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; color: var(--muted); }
+  .site nav { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-left: auto; }
+  .site a { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); text-decoration: none; }
+  .site a:hover { color: var(--ink); text-decoration: underline; }
+  .site a.by { color: var(--accent); }
+  .site .i { width: 14px; height: 14px; }
+  /* sample data drawer under the template */
+  #data-box { border-top: 1px solid var(--line); background: var(--panel); }
+  #data-box summary { display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  #data-box summary .small { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+  #data { height: 28vh; border-top: 1px solid var(--line); }
+  .issue.note .jump { color: var(--c0); }
+  .kind { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: var(--r); font-size: 11px; font-weight: 600; background: var(--raise); color: var(--muted); }
+  #s-word b { color: var(--muted); font: 400 13px var(--sans); }
+  /* indent guides: one faint rule per level, in the color of the block it belongs to */
+  .g { display: inline-block; height: 20px; vertical-align: top; box-shadow: inset 1px 0 0 var(--gc); }
+  .g0 { --gc: color-mix(in srgb, var(--c0) 30%, transparent); } .g1 { --gc: color-mix(in srgb, var(--c1) 30%, transparent); } .g2 { --gc: color-mix(in srgb, var(--c2) 30%, transparent); }
+  /* table rows: cells line up in columns; the tab between them is a fixed gap with a faint divider */
+  .cell { display: inline-block; vertical-align: top; }
+  .tab { display: inline-block; width: 21px; height: 20px; overflow: hidden; vertical-align: top; color: transparent;
+         background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
+  .cell.scope { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
+  /* narrow windows: panels stack and the page scrolls; on phones the header buttons become icons (names stay for screen readers) */
+  @media (max-width: 900px) {
+    body { height: auto; min-height: 100vh; }
+    main { grid-template-columns: 1fr; }
+    .panel { height: 70vh; }
+    header { flex-wrap: wrap; }
+    .summary { flex-wrap: wrap; white-space: normal; gap: 6px 16px; }
+  }
+  @media (max-width: 600px) {
+    header .small, .cap .small { display: none; }
+    header button:not(#copy) { font-size: 0; gap: 0; padding: 7px 9px; }
+    #theme { min-width: 0; }
+    .cap .max { margin-left: auto; }
+    header, .summary, main { padding-left: 12px; padding-right: 12px; }
+    #status { margin: 12px 12px 0; }
+    .issue { flex-wrap: wrap; gap: 4px 12px; }
+    .issue .fix { margin-left: 72px; white-space: normal; text-align: left; }
+    .site { padding: 10px 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ln.flash { animation: none; } .toast { transition: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-auto" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-dark" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8zM14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.3-7.5 9.5-4.3-1.2-7.5-5-7.5-9.5V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5zM8.5 9h7M8.5 12h4.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></symbol>
+  <symbol id="i-fix" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></symbol>
+  <symbol id="i-magic" viewBox="0 0 24 24"><path d="M11 3l1.8 4.7L17.5 9.5l-4.7 1.8L11 16l-1.8-4.7L4.5 9.5l4.7-1.8zM18.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19zM12 10v4.5M12 17.2v.3"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="1.5"/><path d="M9 4.5V3h6v1.5M9 11h6M9 15h4"/></symbol>
+  <symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+</svg>
+<header>
+  <div class="mark" aria-hidden="true">&lt;#&gt;</div>
+  <div>
+    <h1>CLM Tag Formatter</h1>
+    <div class="small">DocuSign CLM · Word templates <span class="local" tabindex="0" title="No server and no uploads, enforced by the page's security policy. Works offline once open."><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Runs locally</span></div>
+  </div>
+  <span class="spacer"></span>
+  <button id="theme" title="Color theme: follows your system until you pick one" aria-label="Color theme: Auto"><svg class="i" aria-hidden="true"><use href="#i-auto"/></svg><span>Auto</span></button>
+  <button id="example"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Load example</button>
+  <button id="clear"><svg class="i" aria-hidden="true"><use href="#i-clear"/></svg>Clear</button>
+  <button id="copy" class="primary" disabled title="Plain text with quotes and spacing fixed. No indentation, colors or line numbers, so it pastes cleanly into Word."><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy clean</span></button>
+</header>
+
+<section class="summary" aria-label="Template summary">
+  <span id="summary" role="status" aria-live="polite"><svg class="i" aria-hidden="true"><use href="#i-wait"/></svg><b>Waiting</b></span>
+  <span><b id="s-lines">0</b> lines</span>
+  <span><b id="s-tags">0</b> tags</span>
+  <span><b id="s-blocks">0</b> blocks</span>
+  <span><b id="s-depth">0</b> deepest</span>
+  <span id="s-word" hidden title="Opened from a .docx: table and list placement is checked">from Word: <b>tables and lists checked</b></span>
+  <span id="s-fixed" hidden title="Corrected for you, nothing else was changed">auto-fixed: <b></b></span>
+</section>
+
+<main id="panels">
+  <section class="panel" aria-label="Template input">
+    <div class="cap"><span class="step">1</span><svg class="i cap-i" aria-hidden="true"><use href="#i-paste"/></svg><strong>Paste from Word</strong><span class="small">Ctrl+V</span><button class="max" data-max="in" title="Maximize (Esc to restore)" aria-label="Maximize input panel" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-expand"/></svg></button></div>
+    <textarea id="in" class="code" wrap="off" spellcheck="false" aria-label="Template text from Word"
+      placeholder="1. In Word, select the template and press Ctrl+C&#10;2. Click here and press Ctrl+V&#10;&#10;Or drop a .docx file here.&#10;Curly quotes and Word spacing are fixed for you."></textarea>
+    <details id="data-box">
+      <summary><svg class="i" aria-hidden="true"><use href="#i-data"/></svg>Sample data <span class="small">optional · checks every Select against real XML</span></summary>
+      <textarea id="data" class="code" wrap="off" spellcheck="false" aria-label="Sample data XML"
+        placeholder="Paste a sample of the XML your CLM workflow sends, e.g.&#10;<Agreement><Number>A-100</Number>...</Agreement>"></textarea>
+    </details>
+  </section>
+  <section class="panel" aria-label="Formatted output">
+    <div class="cap" title="Matching blocks share a color. Hover any tag: its partner lights up, a dashed outline marks the loop it reads from. Click a tag to copy it, or a line number to copy the line. Hover a red underline to see why.">
+      <span class="step">2</span><svg class="i cap-i" aria-hidden="true"><use href="#i-eye"/></svg><strong>Review and copy</strong>
+      <span class="small">pairs<span class="dots" aria-hidden="true"><i class="b0"></i><i class="b1"></i><i class="b2"></i></span> · removes<span class="dots" aria-hidden="true"><i class="bs"></i></span> · hover a tag to see what it controls</span>
+      <button class="max" data-max="out" title="Maximize (Esc to restore)" aria-label="Maximize output panel" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-expand"/></svg></button>
+    </div>
+    <pre id="out" class="code" tabindex="0" aria-label="Formatted template. Left and right arrows move between tags, Enter copies the tag."><div class="empty"><strong>Paste a template to format it.</strong>It will be indented by block, color-matched by pair, and checked against every documented CLM tag.<br>Not sure where to start? Click <b>Load example</b>.</div><noscript><div class="empty">This tool needs JavaScript.</div></noscript></pre>
+  </section>
+</main>
+
+
+
+<section id="status" aria-label="Issues"></section>
+<footer class="site">
+  <span>Built by <a class="by" href="https://gautamkolan.com">Gautam Kolan</a></span>
+  <span>Not affiliated with DocuSign</span>
+  <nav aria-label="Project links">
+    <a href="https://github.com/gkolan/clm-tag-formatter/blob/main/CLM-WORD-MERGE-TAGS.md"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg>Tag reference</a>
+    <a href="https://github.com/gkolan/clm-tag-formatter"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg>Source code</a>
+    <a href="https://github.com/gkolan/clm-tag-formatter/issues"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Report an issue</a>
+  </nav>
+</footer>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+// CLM Word merge-tag formatter.
+// No custom parsing: each <# ... #> body goes through the browser's XML parser (DOMParser),
+// and Select/Test/By go through its XPath parser (document.createExpression).
+// Tag rules come from ../CLM-WORD-MERGE-TAGS.md. Kept inline so this page works as a single file.
+(function () {
+  const TRACK = ['TrackName', 'Deletable', 'Hidden', 'Editable'];
+  const COND = ['Select', 'Match', 'NotMatch', 'Test', 'TagRef'];
+  const ROW = { attrs: ['Select', 'Tag', 'TagRef', ...TRACK], req: ['Select'] };
+  const SUPPRESS = { attrs: COND, cond: true };
+  const TAGS = {
+    Content: { attrs: ['Select', 'Optional', 'TagRef', ...TRACK], req: ['Select'] },
+    TableRow: ROW,
+    TableColumn: ROW,
+    Repeat: { attrs: ['Select', 'Optional', 'Tag', 'TagRef', ...TRACK], req: ['Select'], open: true },
+    EndRepeat: { attrs: [], close: 'Repeat' },
+    Group: { attrs: ['Select', 'By', 'Optional'], req: ['Select', 'By'], open: true },
+    EndGroup: { attrs: [], close: 'Group' },
+    Conditional: { attrs: COND, cond: true, open: true },
+    EndConditional: { attrs: [], close: 'Conditional' },
+    SuppressListItem: SUPPRESS,
+    SuppressParagraph: SUPPRESS,
+    SuppressTableRow: SUPPRESS,
+    SuppressTableColumn: SUPPRESS,
+    HTML: { attrs: ['Select', 'Optional'], req: ['Select'] },
+    RichText: { attrs: ['Select', 'Optional', 'TagRef', ...TRACK], req: ['Select'] },
+    Barcode: { attrs: ['Select', 'Optional', 'Width', 'TagRef'], req: ['Select'] },
+    Image: { attrs: ['Select', 'Optional', 'Width', 'Height', 'TagRef'], req: ['Select'] },
+    Signature: { attrs: ['Placeholder', 'Hidden'], req: ['Placeholder'] },
+    TrackedContent: { attrs: ['TrackName', 'Title', 'Deletable', 'Hidden', 'Editable'], req: ['TrackName'], open: true },
+    EndTrackedContent: { attrs: [], close: 'TrackedContent' },
+  };
+  const BOOL = ['Optional', 'Deletable', 'Hidden', 'Editable'];
+  const XPATH = ['Select', 'Test', 'By'];
+
+  // Word turns " into curly quotes and spaces into nbsp; XML needs the plain ones.
+  const clean = s => s
+    .replace(/[“”„‟″]/g, '"')
+    .replace(/[‘’‚‛′]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  const esc = v => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+  function parseTag(body) {
+    const tag = { kind: 'tag', src: clean(body), name: null, attrs: [], errors: [], fixes: {},
+      quotes: (body.match(/[“”„‟″‘’‚‛′]/g) || []).length, nbsp: (body.match(/ /g) || []).length };
+    // CLM tags never need these, and DOCTYPE allows entity-expansion bombs.
+    if (/<[!?]/.test(tag.src)) {
+      tag.errors.push('DOCTYPE, entities, comments and <? ?> are not allowed in a tag');
+      return tag;
+    }
+    const doc = new DOMParser().parseFromString(tag.src, 'application/xml');
+    const bad = doc.getElementsByTagName('parsererror')[0];
+    if (bad) {
+      const m = bad.textContent.match(/error on line \d+ at column \d+: ([^\n]+)/);
+      tag.errors.push('Invalid XML' + (m ? ': ' + m[1].trim() : ''));
+      return tag;
+    }
+    const el = doc.documentElement;
+    tag.name = el.tagName;
+    tag.attrs = [...el.attributes].map(a => [a.name, a.value]);
+    // One-click fixes: the tag rewritten with one change, keyed by the error it fixes.
+    const fix = (msg, label, name, attrs) => {
+      tag.errors.push(msg);
+      tag.fixes[msg] = { label, pri: 0, rewrite: { name, attrs } };
+    };
+    const spec = TAGS[tag.name];
+    const guess = (list, n) => list.find(k => k.toLowerCase() === n.toLowerCase());
+    if (!spec) {
+      const g = guess(Object.keys(TAGS), tag.name);
+      const msg = `Unknown tag <${tag.name}>` + (g ? ` (did you mean ${g}? names are case-sensitive)` : '');
+      if (g) fix(msg, `Rename to ${g}`, g, tag.attrs); else tag.errors.push(msg);
+      return tag;
+    }
+    if (el.childNodes.length) fix(`${tag.name} must be self-closing: <${tag.name} .../>`, 'Make self-closing', tag.name, tag.attrs);
+    const has = n => el.hasAttribute(n);
+    const swap = (i, pair) => tag.attrs.flatMap((a, j) => j !== i ? [a] : pair ? [pair] : []);
+    tag.attrs.forEach(([n, v], i) => {
+      const lower = v.toLowerCase();
+      if (!spec.attrs.includes(n)) {
+        const g = guess(spec.attrs, n);
+        const msg = `${tag.name} has no attribute ${n}` + (g ? ` (did you mean ${g}?)` : '');
+        if (g) fix(msg, `Rename to ${g}`, tag.name, swap(i, [g, v]));
+        else fix(msg, `Remove ${n}`, tag.name, swap(i));
+      }
+      else if (BOOL.includes(n) && v !== 'true' && v !== 'false') {
+        const msg = `${n} must be "true" or "false" (lowercase)`;
+        if (lower === 'true' || lower === 'false') fix(msg, `Change to ${lower}`, tag.name, swap(i, [n, lower]));
+        else tag.errors.push(msg);
+      }
+      else if ((n === 'Width' || n === 'Height') && !(Number(v) > 0)) tag.errors.push(`${n} must be a positive number of inches`);
+      else if (n === 'TrackName' && !/^(?!xml)[a-z][a-z0-9 ._]*$/i.test(v)) tag.errors.push('TrackName must start with a letter, use only letters, digits, spaces, periods and _, and not start with "XML"');
+      else if (XPATH.includes(n) && !v.trim()) tag.errors.push(`${n} is empty`);
+      else if (XPATH.includes(n)) {
+        try { document.createExpression(v, null); } catch { tag.errors.push(`${n} is not valid XPath: ${v}`); }
+      }
+    });
+    for (const n of spec.req || []) if (!has(n)) tag.errors.push(`${tag.name} needs ${n}`);
+    if (spec.cond && !has('Test')) {
+      if (!has('Select')) tag.errors.push(`${tag.name} needs Test, or Select with Match/NotMatch`);
+      else if (has('Match') && has('NotMatch')) {
+        // Which one was meant is a guess, so this fix needs a click and Fix all skips it.
+        const msg = `${tag.name} needs exactly one of Match or NotMatch`;
+        fix(msg, 'Remove NotMatch (keep Match)', tag.name, tag.attrs.filter(([n]) => n !== 'NotMatch'));
+        tag.fixes[msg].ask = true;
+      }
+      else if (has('Match') === has('NotMatch')) tag.errors.push(`${tag.name} needs exactly one of Match or NotMatch`);
+    }
+    return tag;
+  }
+
+  const tagText = t => t.name ? `<${t.name}${t.attrs.map(([n, v]) => ` ${n}="${esc(v)}"`).join('')}/>` : t.src;
+
+  // Lines stay as they are (tag placement in Word paragraphs matters to CLM); only indentation changes.
+  function format(input, unit = '    ') {
+    const lines = [[]];
+    const addText = s => s.split('\n').forEach((piece, i) => {
+      if (i) lines.push([]);
+      if (piece) lines[lines.length - 1].push({ kind: 'text', text: piece, errors: /<#|#>/.test(piece) ? ['Unmatched <# or #>'] : [] });
+    });
+    input = input.replace(/\r\n?/g, '\n');
+    // A body may not contain "<#": a missing "#>" then can't swallow the next tag,
+    // and thousands of unclosed "<#" stay linear instead of rescanning to the end each time.
+    const re = /<#((?:(?!<#)[\s\S])*?)#>/g;
+    let last = 0, m;
+    while ((m = re.exec(input))) {
+      addText(input.slice(last, m.index));
+      const t = parseTag(m[1]);
+      Object.assign(t, { start: m.index, end: re.lastIndex });
+      t.tidied = `<# ${tagText(t)} #>` !== m[0];
+      lines[lines.length - 1].push(t);
+      last = re.lastIndex;
+    }
+    addText(input.slice(last));
+
+    const stack = [];
+    let pairs = 0, ids = 0;
+    const attr = (t, n) => t.attrs.find(a => a[0] === n)?.[1];
+    const out = lines.map(parts => {
+      let min = stack.length;
+      for (const p of parts) {
+        if (p.kind !== 'tag') continue;
+        p.id = ++ids;
+        const spec = TAGS[p.name] || {};
+        if (!spec.close) {
+          // Data context: Select runs relative to the nearest Repeat/Group, or a TableRow/TableColumn earlier on
+          // this line (the row), or, with TagRef, the one whose Tag matches.
+          const row = parts.slice(0, parts.indexOf(p)).filter(q => q.name === 'TableRow' || q.name === 'TableColumn');
+          const loops = [...stack.filter(t => t.name === 'Repeat' || t.name === 'Group'), ...row];
+          const ref = attr(p, 'TagRef');
+          const ctx = ref ? loops.findLast(t => attr(t, 'Tag') === ref) : loops[loops.length - 1];
+          if (ref && !ctx) {
+            const msg = `TagRef "${ref}" matches no Tag on an enclosing Repeat, TableRow or TableColumn`;
+            p.errors.push(msg);
+            const named = [...new Set(loops.map(t => attr(t, 'Tag')).filter(Boolean))];
+            if (named.length === 1) // only one loop it could mean
+              p.fixes[msg] = { label: `Change TagRef to ${named[0]}`, pri: 0, rewrite: { name: p.name, attrs: p.attrs.map(([n, v]) => [n, n === 'TagRef' ? named[0] : v]) } };
+          }
+          if (ctx) p.ctx = ctx.id;
+        }
+        if (spec.close) {
+          const i = stack.map(t => t.name).lastIndexOf(spec.close);
+          if (i < 0) {
+            const msg = `${p.name} has no matching ${spec.close}`;
+            p.errors.push(msg);
+            p.fixes[msg] = { label: `Remove this ${p.name}`, pri: 1, edit: [p.start, p.end, ''] };
+          } else {
+            // Close the skipped blocks right before this End tag, innermost first.
+            const open = stack.splice(i + 1), nl = p.start === 0 || input[p.start - 1] === '\n' ? '\n' : '';
+            const ends = open.map(t => `<# <End${t.name}/> #>`).reverse().join(nl);
+            open.forEach(t => {
+              const msg = `${t.name} is never closed (found ${p.name} first)`;
+              t.errors.push(msg);
+              t.fixes[msg] = { label: `Add <End${t.name}/> before ${p.name}`, pri: 2, edit: [p.start, p.start, ends + nl] };
+            });
+            p.pair = stack.pop().pair;
+          }
+          min = Math.min(min, stack.length);
+        }
+        p.depth = stack.length; // an opener and its End tag share a depth, so they share a color
+        if (spec.open) { p.pair = ++pairs; stack.push(p); } // End tag copies this id, for hover highlighting
+      }
+      if (parts[0]?.kind === 'text') parts[0].text = parts[0].text.replace(/^\s+/, '');
+      const end = parts[parts.length - 1];
+      if (end?.kind === 'text') end.text = end.text.replace(/\s+$/, '');
+      return { indent: min, parts: parts.filter(p => p.kind !== 'text' || p.text) };
+    });
+    const tail = (input && !input.endsWith('\n') ? '\n' : '') + stack.map(t => `<# <End${t.name}/> #>`).reverse().join('\n');
+    stack.forEach(t => {
+      const msg = `${t.name} is never closed (add <# <End${t.name}/> #>)`;
+      t.errors.push(msg);
+      t.fixes[msg] = { label: `Add <End${t.name}/> at the end`, pri: 2, edit: [input.length, input.length, tail] };
+    });
+
+    const errors = [];
+    out.forEach((l, i) => l.parts.forEach(p => p.errors.forEach(msg => {
+      const f = p.fixes?.[msg];
+      const fix = f && { label: f.label, pri: f.pri, ask: f.ask, edit: f.edit || [p.start, p.end, `<# ${tagText(f.rewrite)} #>`] };
+      errors.push({ line: i + 1, msg, fix });
+    })));
+    // What was corrected silently, so it can be shown.
+    const fixed = { quotes: 0, nbsp: 0, tags: 0, lines: 0 };
+    for (const p of out.flatMap(l => l.parts)) if (p.kind === 'tag') {
+      fixed.quotes += p.quotes; fixed.nbsp += p.nbsp; fixed.tags += p.tidied;
+    }
+    fixed.lines = input.split('\n').filter(l => l.trim() && l !== l.trim()).length;
+    const lineText = l => l.parts.length
+      ? unit.repeat(l.indent) + l.parts.map(p => p.kind === 'tag' ? `<# ${tagText(p)} #>` : p.text).join('')
+      : '';
+    return { lines: out, text: out.map(lineText).join('\n'), errors, fixed };
+  }
+
+  const applyFix = (input, [s, e, r]) => { input = input.replace(/\r\n?/g, '\n'); return input.slice(0, s) + r + input.slice(e); };
+  // Fix all: one fix at a time, re-checking in between, cheapest kind first (renaming a misspelled End tag
+  // closes its block; adding another End tag first would leave a duplicate).
+  function fixAll(input) {
+    let count = 0;
+    for (; count < 100; count++) {
+      const fixes = format(input).errors.map(e => e.fix).filter(f => f && !f.ask);
+      if (!fixes.length) break;
+      input = applyFix(input, fixes.reduce((a, b) => b.pri < a.pri ? b : a).edit);
+    }
+    return { text: input, count };
+  }
+
+  // Sample data: run each Select against an XML sample, in the data context CLM would use, and flag the ones
+  // that find nothing (usually a misspelled field name). Also returns a sample value per tag for the tooltip.
+  const DATA_TAGS = ['Content', 'RichText', 'HTML', 'Image', 'Barcode', 'Repeat', 'Group', 'TableRow', 'TableColumn'];
+  function checkData(res, xml) {
+    if (/<!|<\?(?!xml\s)/i.test(xml)) return { error: 'Sample data: DOCTYPE, entities and processing instructions are not allowed', warnings: [], values: new Map() };
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.getElementsByTagName('parsererror')[0]) return { error: 'Sample data is not valid XML', warnings: [], values: new Map() };
+    const attr = (t, n) => t.attrs.find(a => a[0] === n)?.[1];
+    const tags = res.lines.flatMap((l, i) => l.parts.filter(q => q.kind === 'tag' && q.name).map(q => [q, i + 1]));
+    const byId = new Map(tags.map(([q]) => [q.id, q]));
+    const run = (expr, node) => { try { return doc.evaluate(expr, node, null, XPathResult.ANY_TYPE, null); } catch { return null; } };
+    const isNodes = r => r && (r.resultType === 4 || r.resultType === 5);
+    const nodes = (expr, node) => { const r = run(expr, node), a = []; if (isNodes(r)) for (let n; (n = r.iterateNext());) a.push(n); return a; };
+    // Nodes a tag's Select runs from. null = can't know (inside a Group, CLM builds its own group records).
+    const memo = new Map();
+    const contexts = q => {
+      if (!q.ctx) return [doc];
+      if (!memo.has(q.ctx)) {
+        const loop = byId.get(q.ctx), outer = loop.name === 'Group' ? null : contexts(loop);
+        memo.set(q.ctx, outer && outer.flatMap(n => nodes(attr(loop, 'Select'), n)));
+      }
+      return memo.get(q.ctx);
+    };
+    const names = new Set([...doc.getElementsByTagName('*')].map(e => e.nodeName));
+    const lower = new Map([...names].map(n => [n.toLowerCase(), n]));
+    const warnings = [], values = new Map();
+    for (const [q, line] of tags) {
+      const sel = attr(q, 'Select');
+      if (!sel || !DATA_TAGS.includes(q.name) || q.errors.length) continue;
+      const ctx = contexts(q);
+      if (!ctx || !ctx.length) continue; // unknown, or its loop already found nothing
+      let value = null;
+      for (const n of ctx) {
+        const r = run(sel, n);
+        if (!r) break;
+        if (isNodes(r)) { const hit = r.iterateNext(); if (hit) { value = hit.textContent; break; } }
+        else { value = String(r.resultType === 1 ? r.numberValue : r.resultType === 2 ? r.stringValue : r.booleanValue); break; }
+      }
+      if (value !== null) { values.set(q.id, value.trim().replace(/\s+/g, ' ').slice(0, 80)); continue; }
+      if (attr(q, 'Optional') === 'true') continue; // allowed to be missing
+      const hint = (sel.match(/[A-Za-z_][\w.-]*/g) || []).map(w => !names.has(w) && lower.get(w.toLowerCase())).find(Boolean);
+      warnings.push({ line, msg: `${q.name} Select finds nothing in the sample data: ${sel}` + (hint ? ` (did you mean ${hint}?)` : '') });
+    }
+    return { warnings, values };
+  }
+
+  // Word placement: table tags must sit in a Word table, SuppressListItem in a list paragraph.
+  // placement[i] = { table, list } for line i+1, read from the .docx.
+  const NEEDS = { TableRow: 'table', TableColumn: 'table', SuppressTableRow: 'table', SuppressTableColumn: 'table', SuppressListItem: 'list' };
+  function checkPlacement(res, placement) {
+    const out = [];
+    res.lines.forEach((l, i) => l.parts.forEach(q => {
+      const need = NEEDS[q.name];
+      if (need && placement[i] && !placement[i][need]) out.push({ line: i + 1, msg: `${q.name} must be inside a Word ${need === 'table' ? 'table' : 'numbered or bulleted list'}; in the .docx this line is not` });
+    }));
+    return out;
+  }
+
+  // .docx: a zip; read word/document.xml with the browser's own inflate (DecompressionStream), no library.
+  async function readDocx(buf) {
+    const v = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+    let e = buf.byteLength - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('This is not a .docx file');
+    for (let i = 0, at = v.getUint32(e + 16, true); i < v.getUint16(e + 10, true); i++) {
+      const method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true), full = v.getUint32(at + 24, true);
+      const nameLen = v.getUint16(at + 28, true), name = dec.decode(u8.subarray(at + 46, at + 46 + nameLen));
+      if (name === 'word/document.xml') {
+        if (full > 50e6) throw new Error('The document is too large to read'); // zip-bomb guard
+        const local = v.getUint32(at + 42, true), start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+        const data = u8.subarray(start, start + size);
+        if (method === 0) return docxText(dec.decode(data));
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return docxText(dec.decode(await new Response(stream).arrayBuffer()));
+      }
+      at += 46 + nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+    }
+    throw new Error('No document found inside this .docx');
+  }
+  // One line per paragraph; a table row is one line with cells joined by tabs (like copying from Word).
+  function docxText(xml) {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const kids = (el, name) => [...el.children].filter(c => c.localName === name && c.namespaceURI === W);
+    const text = p => [...p.getElementsByTagNameNS(W, '*')].map(n => n.localName === 't' ? n.textContent : n.localName === 'tab' && n.parentNode.localName === 'r' ? '\t' : n.localName === 'br' ? ' ' : '').join('');
+    // ponytail: lists set only by a custom style without "List" in its name are missed; read numbering.xml if that bites.
+    const isList = p => !!p.getElementsByTagNameNS(W, 'numPr').length || /list/i.test(p.getElementsByTagNameNS(W, 'pStyle')[0]?.getAttributeNS(W, 'val') || '');
+    const lines = [], placement = [];
+    const walk = el => [...el.children].forEach(c => {
+      if (c.namespaceURI !== W) return;
+      if (c.localName === 'p') { lines.push(text(c)); placement.push({ table: false, list: isList(c) }); }
+      else if (c.localName === 'tbl') kids(c, 'tr').forEach(tr => {
+        lines.push(kids(tr, 'tc').map(tc => kids(tc, 'p').map(text).join(' ')).join('\t'));
+        placement.push({ table: true, list: false });
+      });
+      else if (c.localName === 'sdt') kids(c, 'sdtContent').forEach(walk);
+    });
+    const body = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (!body) throw new Error('No document body found');
+    walk(body);
+    return { text: lines.join('\n'), placement };
+  }
+
+  window.ClmFormat = { format, esc, tagText, TAGS, applyFix, fixAll, checkData, checkPlacement, readDocx, docxText };
+})();
+</script>
+<script>
+  const $ = id => document.getElementById(id);
+  const h = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // XPath ( ) [ ] get one neutral color so they never look like a block pair; the XPath check catches unbalanced ones.
+  const xpathBrackets = v => h(v).replace(/[[\]()]/g, c => `<span class="xb">${c}</span>`);
+
+  // Suppress tags have no End tag: what they control is the paragraph, list item, row or column they sit in.
+  const SCOPE = { SuppressParagraph: 'paragraph', SuppressListItem: 'list item', SuppressTableRow: 'table row', SuppressTableColumn: 'table column' };
+
+  function renderTag(p) {
+    const removes = SCOPE[p.name];
+    const tone = p.pair ? 'b' + p.depth % 3 : removes ? 'bs' : 'tn'; // block pair / Suppress / ordinary
+    const br = s => `<span class="${tone === 'tn' ? 'bn' : tone}">${h(s)}</span>`;
+    const inner = p.name
+      ? br('<') + `<span class="name ${tone}">${h(p.name)}</span>`
+        + p.attrs.map(([n, v]) => ` <span class="attr">${h(n)}</span>=<span class="q">"</span><span class="val">${xpathBrackets(ClmFormat.esc(v))}</span><span class="q">"</span>`).join('')
+        + br('/>')
+      : h(p.src);
+    const title = p.errors.length ? p.errors.join('\n')
+      : (removes ? `Removes this ${removes} when the condition is true\n` : '')
+        + (sample.has(p.id) ? `Sample data: ${sample.get(p.id)}\n` : '')
+        + (p.tidied ? 'Auto-fixed: quotes and spacing\n' : '') + 'Click to copy this tag';
+    const data = (p.pair ? ` data-pair="${p.pair}"` : removes ? ` data-scope="${removes}"` : '')
+      + ` data-id="${p.id}"` + (p.ctx ? ` data-ctx="${p.ctx}"` : '');
+    return `<span class="t-${tone}${p.errors.length ? ' err' : ''}" role="button" tabindex="-1" title="${h(title)}"${data}>${br('<#')} ${inner} ${br('#>')}</span>`;
+  }
+
+  // One line: an indent guide per level (colored like the block it belongs to), then the parts.
+  // A line with tabs is a table row: each cell gets its own box so columns can line up and be highlighted.
+  const CELL = '\u0000';
+  function renderLine(l) {
+    const guides = Array.from({ length: l.indent }, (_, d) => `<span class="g g${d % 3}">    </span>`).join('');
+    const body = l.parts.map(p => {
+      if (p.kind === 'tag') return renderTag(p);
+      const cls = p.errors.length ? `doc err" title="${h(p.errors[0])}` : 'doc';
+      return p.text.split('\t').map(seg => seg && `<span class="${cls}">${h(seg)}</span>`).join(CELL);
+    }).join('');
+    if (!body.includes(CELL)) return guides + body;
+    return guides + body.split(CELL).map((c, k) => (k ? '<span class="tab">\t</span>' : '') + `<span class="cell" data-c="${k}">${c}</span>`).join('');
+  }
+  // Line up table columns: within each run of table rows, every cell is as wide as the widest in its column.
+  function alignColumns() {
+    let run = [];
+    const flush = () => {
+      const width = [];
+      run.forEach(ln => ln.querySelectorAll('.cell').forEach(c => { c.style.minWidth = ''; }));
+      run.forEach(ln => ln.querySelectorAll('.cell').forEach(c => { width[c.dataset.c] = Math.max(width[c.dataset.c] || 0, c.offsetWidth); }));
+      run.forEach(ln => ln.querySelectorAll('.cell').forEach(c => { c.style.minWidth = width[c.dataset.c] + 'px'; }));
+      run = [];
+    };
+    $('out').querySelectorAll('.ln').forEach(ln => { if (ln.querySelector('.cell')) run.push(ln); else flush(); });
+    flush();
+  }
+  // The table rows around a line: neighbouring lines that also have cells.
+  const tableRows = ln => {
+    const rows = [ln];
+    for (let x = ln.previousElementSibling; x?.querySelector('.cell'); x = x.previousElementSibling) rows.unshift(x);
+    for (let x = ln.nextElementSibling; x?.querySelector('.cell'); x = x.nextElementSibling) rows.push(x);
+    return rows;
+  };
+
+  let result, sample = new Map(), placement = null;
+  // Saved in this browser so a reload or closed tab doesn't lose the template.
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} };
+  function update() {
+    const src = $('in').value, empty = !src.trim();
+    store('template', src);
+    result = ClmFormat.format(src);
+    store('data', $('data').value);
+    // Notes come from outside the template: the sample data, and the Word file's tables and lists.
+    const data = $('data').value.trim() && !empty ? ClmFormat.checkData(result, $('data').value) : { warnings: [], values: new Map() };
+    sample = data.values;
+    if (placement && placement.length !== result.lines.length) placement = null; // lines added or removed: no longer lines up
+    store('placement', placement && JSON.stringify(placement));
+    const notes = [...(placement ? ClmFormat.checkPlacement(result, placement).map(x => ({ ...x, kind: 'Word' })) : []),
+      ...(data.error ? [{ line: 0, msg: data.error, kind: 'Data' }] : data.warnings.map(x => ({ ...x, kind: 'Data' })))];
+    $('s-word').hidden = !placement;
+    const bad = new Set(result.errors.map(e => e.line));
+    $('out').innerHTML = !empty
+      ? result.lines.map((l, i) => `<div class="ln${bad.has(i + 1) ? ' has-err' : ''}" data-n="${i + 1}">` + renderLine(l) + '</div>').join('')
+      : '<div class="empty"><strong>Paste a template to format it.</strong>It will be indented by block, color-matched by pair, and checked against every documented CLM tag.<br>Not sure where to start? Click <b>Load example</b>.</div>';
+
+    alignColumns();
+    const n = result.errors.length, fixable = result.errors.filter(e => e.fix).length;
+    $('status').innerHTML = n + notes.length
+      ? `<div class="cap"><span class="step"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></span><strong>Issues (${n + notes.length})</strong><span class="small">Click one to jump to it</span></div>`
+        .replace('</div>', fixable ? `<button class="fix" data-all><svg class="i" aria-hidden="true"><use href="#i-magic"/></svg>Fix all (${fixable})</button></div>` : '</div>')
+        + result.errors.map((e, i) => `<div class="issue" data-line="${e.line}"><button class="jump" title="Jump to line ${e.line}">Line ${e.line}</button><span>${h(e.msg)}</span>`
+          + (e.fix ? `<button class="fix" data-fix="${i}" title="Ctrl+Z in the left box undoes it"><svg class="i" aria-hidden="true"><use href="#i-fix"/></svg>${h(e.fix.label)}</button>` : '') + '</div>').join('')
+        + notes.map(x => `<div class="issue note" data-line="${x.line}">` + (x.line ? `<button class="jump" title="Jump to line ${x.line}">Line ${x.line}</button>` : '<b class="jump">Data</b>')
+          + `<span><span class="kind">${x.kind}</span>${h(x.msg)}</span></div>`).join('')
+      : '';
+    const f = result.fixed, said = [[f.quotes, 'curly quote'], [f.nbsp, 'Word space'], [f.tags, 'tag tidied', 'tags tidied'], [f.lines, 'line re-indented', 'lines re-indented']]
+      .filter(([k]) => k).map(([k, one, many]) => `${k} ${k > 1 ? many || one + 's' : one}`);
+    $('s-fixed').hidden = empty || !said.length;
+    $('s-fixed').querySelector('b').textContent = said.join(' · ');
+
+    const tags = result.lines.flatMap(l => l.parts).filter(p => p.kind === 'tag');
+    const openers = tags.filter(p => ClmFormat.TAGS[p.name]?.open);
+    $('s-lines').textContent = empty ? 0 : result.lines.length;
+    $('s-tags').textContent = tags.length;
+    $('s-blocks').textContent = openers.length;
+    $('s-depth').textContent = openers.length ? Math.max(...openers.map(p => p.depth + 1)) : 0;
+    $('summary').className = empty ? '' : n ? 'bad' : 'ok';
+    $('summary').querySelector('use').setAttribute('href', empty ? '#i-wait' : n ? '#i-alert' : '#i-check');
+    $('summary').querySelector('b').textContent = (empty ? 'Waiting' : n ? `${n} problem${n > 1 ? 's' : ''}` : 'Clean')
+      + (notes.length ? ` · ${notes.length} warning${notes.length > 1 ? 's' : ''}` : '');
+    $('copy').disabled = empty;
+  }
+
+  // Jump to a line: scroll both panes there and flash it.
+  function goTo(line) {
+    const row = $('out').querySelector(`[data-n="${line}"]`);
+    if (!row) return;
+    if ($('panels').dataset.max === 'in') setMax(null); // the output must be visible to jump
+    $('out').scrollTop = row.offsetTop - $('out').clientHeight / 3;
+    row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+  }
+  // Edits go through insertText so Ctrl+Z in the input box undoes them.
+  const setInput = (text, msg) => {
+    const ta = $('in');
+    ta.focus(); ta.select();
+    if (!document.execCommand('insertText', false, text)) ta.value = text;
+    update();
+    toast(msg);
+  };
+  $('status').addEventListener('click', e => {
+    const fix = e.target.closest('.fix');
+    if (fix && 'all' in fix.dataset) {
+      const r = ClmFormat.fixAll($('in').value);
+      return setInput(r.text, `Applied ${r.count} fix${r.count === 1 ? '' : 'es'} (Ctrl+Z to undo)`);
+    }
+    if (fix) {
+      const f = result.errors[fix.dataset.fix].fix;
+      return setInput(ClmFormat.applyFix($('in').value, f.edit), `Fixed: ${f.label} (Ctrl+Z to undo)`);
+    }
+    const b = e.target.closest('[data-line]'); if (b) goTo(+b.dataset.line);
+  });
+  $('summary').addEventListener('click', () => result.errors[0] && goTo(result.errors[0].line));
+
+  // Lines match 1:1, so keep the two panes scrolled together.
+  const sync = (from, to) => from.addEventListener('scroll', () => {
+    if (to.scrollTop !== from.scrollTop) to.scrollTop = from.scrollTop;
+  });
+  sync($('in'), $('out'));
+  sync($('out'), $('in'));
+
+  // Hovering any tag lights it up, plus: its partner (blocks), the line it removes (Suppress),
+  // and, dashed, the loop its Select reads from (its data context).
+  const lit = on => e => {
+    const tag = e.target.closest('[data-id]');
+    if (!tag) return;
+    const all = sel => $('out').querySelectorAll(sel);
+    const group = el => el.dataset.pair ? all(`[data-pair="${el.dataset.pair}"]`) : [el];
+    group(tag).forEach(el => el.classList.toggle('hl', on));
+    const cell = tag.closest('.cell');
+    if (tag.dataset.scope === 'table column' && cell)
+      tableRows(tag.closest('.ln')).forEach(ln => ln.querySelector(`.cell[data-c="${cell.dataset.c}"]`)?.classList.toggle('scope', on));
+    else if ('scope' in tag.dataset) tag.closest('.ln').classList.toggle('scope', on);
+    const ctx = tag.dataset.ctx && $('out').querySelector(`[data-id="${tag.dataset.ctx}"]`);
+    if (ctx) group(ctx).forEach(el => el.classList.toggle('ctx', on));
+  };
+  $('out').addEventListener('mouseover', lit(true));
+  $('out').addEventListener('mouseout', lit(false));
+  $('out').addEventListener('focusout', lit(false));
+
+  // Click a tag to copy it; click a line number to copy the whole line. No indentation, ready for Word.
+  let toastTimer;
+  const toast = msg => {
+    $('toast').textContent = msg;
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1400);
+  };
+  // Clipboard API first; some embedded browsers block it, so fall back to the old select-and-copy.
+  const fallbackCopy = text => {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) throw new Error('copy blocked');
+  };
+  const copy = (text, msg) => {
+    let done;
+    try { done = navigator.clipboard.writeText(text); } catch (e) { done = Promise.reject(e); } // call inside the click
+    return done.catch(() => fallbackCopy(text))
+      .then(() => toast(msg), () => toast('Copy failed: this browser blocked the clipboard'));
+  };
+  const copyTag = el => {
+    const p = result.lines.flatMap(l => l.parts).find(q => q.id === +el.dataset.id);
+    return copy(`<# ${ClmFormat.tagText(p)} #>`, `Copied ${p.name ? '<' + p.name + '>' : 'tag'}`);
+  };
+  // Keyboard: in the output, left/right step through tags (each lights up as on hover), Enter or Space copies,
+  // Esc returns to the pane. Tab still moves on to the next control, so the tags don't flood the tab order.
+  $('out').addEventListener('keydown', e => {
+    const tags = [...$('out').querySelectorAll('[data-id]')], i = tags.indexOf(document.activeElement);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const next = tags[i < 0 ? 0 : Math.max(0, Math.min(tags.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))];
+      if (next) {
+        if (i >= 0) lit(false)({ target: tags[i] });
+        next.focus(); lit(true)({ target: next }); // light it here too: focus events don't fire in an unfocused window
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); e.preventDefault();
+      }
+    } else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { copyTag(tags[i]); e.preventDefault(); }
+    else if (e.key === 'Escape' && i >= 0) { lit(false)({ target: tags[i] }); $('out').focus(); }
+  });
+  $('out').addEventListener('click', e => {
+    if (getSelection().toString()) return; // let people select text normally
+    const tagEl = e.target.closest('[data-id]');
+    if (tagEl) return copyTag(tagEl);
+    const ln = e.target.closest('.ln');
+    if (ln && e.target === ln && e.clientX - ln.getBoundingClientRect().left < 60) {
+      copy(result.text.split('\n')[ln.dataset.n - 1].trimStart(), `Copied line ${ln.dataset.n}`);
+    }
+  });
+
+  // Maximize either panel; click again or press Esc to restore.
+  const setMax = which => {
+    if (which) $('panels').dataset.max = which; else delete $('panels').dataset.max;
+    document.querySelectorAll('.max').forEach(b => {
+      const on = b.dataset.max === which;
+      b.setAttribute('aria-pressed', on);
+      b.querySelector('use').setAttribute('href', on ? '#i-collapse' : '#i-expand');
+      b.title = on ? 'Restore (Esc)' : 'Maximize (Esc to restore)';
+    });
+  };
+  document.querySelectorAll('.max').forEach(b => b.addEventListener('click', () => setMax($('panels').dataset.max === b.dataset.max ? null : b.dataset.max)));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('panels').dataset.max) setMax(null); });
+
+  // Theme: Auto (system) -> Light -> Dark. Stored when the browser allows it.
+  const THEMES = ['auto', 'light', 'dark'];
+  const showTheme = () => { const t = document.documentElement.dataset.theme || 'auto'; const label = t[0].toUpperCase() + t.slice(1);
+    $('theme').querySelector('use').setAttribute('href', '#i-' + t);
+    $('theme').querySelector('span').textContent = label;
+    $('theme').setAttribute('aria-label', 'Color theme: ' + label); };
+  $('theme').addEventListener('click', () => {
+    const next = THEMES[(THEMES.indexOf(document.documentElement.dataset.theme || 'auto') + 1) % 3];
+    if (next === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next;
+    try { next === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', next); } catch {}
+    showTheme();
+  });
+  showTheme();
+
+  $('data').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(update, 250); });
+  const openDocx = async file => {
+    try {
+      const doc = await ClmFormat.readDocx(await file.arrayBuffer());
+      placement = doc.placement;
+      setInput(doc.text, `Opened ${file.name}: ${doc.placement.length} lines`);
+    } catch (err) { toast(`Couldn't open ${file.name}: ${err.message}`); }
+  };
+  $('in').addEventListener('dragover', e => e.preventDefault());
+  $('in').addEventListener('drop', e => {
+    const file = [...e.dataTransfer.files].find(f => /\.docx$/i.test(f.name));
+    if (file) { e.preventDefault(); openDocx(file); }
+  });
+  // Big templates re-check after a short pause instead of on every keystroke.
+  let typing;
+  $('in').addEventListener('input', () => {
+    clearTimeout(typing);
+    if ($('in').value.length > 20000) typing = setTimeout(update, 250); else update();
+  });
+  // Every copy is plain text: fixed quotes and spacing, but no indentation (it would end up in the contract),
+  // no colors and no line numbers.
+  const clean = text => text.split('\n').map(l => l.replace(/^ +/, '')).join('\n');
+  $('copy').addEventListener('click', () => copy(clean(result.text), 'Copied the clean template').then(() => {
+    const use = $('copy').querySelector('use'), label = $('copy').querySelector('span');
+    use.setAttribute('href', '#i-check'); label.textContent = 'Copied';
+    setTimeout(() => { use.setAttribute('href', '#i-copy'); label.textContent = 'Copy clean'; }, 1500);
+  }));
+  // Selecting in the output and pressing Ctrl+C would otherwise copy colored HTML into Word.
+  $('out').addEventListener('copy', e => {
+    const sel = getSelection();
+    if (!sel.rangeCount) return;
+    const frag = sel.getRangeAt(0).cloneContents();
+    const rows = frag.querySelectorAll('.ln');
+    const text = rows.length ? [...rows].map(r => r.textContent).join('\n') : frag.textContent;
+    e.clipboardData.setData('text/plain', clean(text));
+    e.preventDefault();
+  });
+  $('clear').addEventListener('click', () => { $('in').value = ''; placement = null; update(); $('in').focus(); });
+  // A full Master Services Agreement, pasted the way Word gives it: curly quotes, stray spaces, no indentation,
+  // tab-separated table cells. Uses every tag type, nested 4 levels deep, with 3 deliberate mistakes to find.
+  const EXAMPLE = `<# <TrackedContent TrackName="MSA.Body" Title="Master Services Agreement" Editable="false"/> #>
+<# <Image Select="string('https://example.com/logo.png')" Width="2" Height="0.6" Optional="true"/> #>
+MASTER SERVICES AGREEMENT   No. <# <Content Select=”//Agreement/Number” TrackName=”Agreement.Number”/> #>
+<# <Barcode Select="//Agreement/Number" Width="2.5" Optional="true"/> #>
+<# <SuppressParagraph Test="not(//Agreement/EffectiveDate)"/> #>Effective Date: <# <Content Select="//Agreement/EffectiveDate" Optional="true"/> #>
+<# <Repeat Select=”//Parties/Party” Tag=”Party” /> #>
+Party <# <Content Select="count(preceding-sibling::Party) + 1"/> #>: <# <Content Select="./LegalName" TagRef="Party"/> #>
+<# <Conditional Select="./Type" Match="Vendor"/> #>
+    Vendor ID: <# <Content Select="./VendorId" Optional="True"/> #>
+<# <Conditional Test="./Insurance[number(Limit) >= 1000000]"/> #>
+Vendor maintains insurance of at least $1,000,000 per occurrence.
+<# <EndConditional/> #>
+<# <EndConditional/> #>
+<# <Conditional Select="./Type" NotMatch="Vendor"/> #>
+Customer billing contact: <# <Content Select="./Billing/Email" Optional="true"/> #>
+<# <EndConditional/> #>
+<# <Group Select="./Orders/LineItem" By="./Category"/> #>
+<# <Content Select="./GroupName"/> #> services
+Item\tQty\tUnit price\tDiscount
+<# <TableRow Select="./GroupItems" Tag="Line"/> #><# <Content Select="./Name" TagRef="Line"/> #>\t<# <SuppressTableRow Select="./Qty" Match="0"/> #><# <Content Select="./Qty"/> #>\t<# <Content Select="./Price"/> #>\t<# <SuppressTableColumn Test="not(//Orders/LineItem/Discount)"/> #><# <Conditional Test="number(./Discount) > 0"/> #><# <Content Select="./Discount"/> #>%<# <EndConditional/> #>
+<# <EndGroup/> #>
+Obligations of <# <Content Select="./LegalName" TagRef="Party"/> #>:
+1.\t<# <SuppressListItem Select="./Obligations/Training" Match=""/> #>Training: <# <Content Select="./Obligations/Training" Optional="true"/> #>
+2.\t<# <SuppressListItem Test="not(./Obligations/Support)"/> #>Support: <# <RichText Select="./Obligations/Support" Optional="true"/> #>
+<# <Repeat Select="./Contacts/Contact" Tag="Contact"/> #>
+Contact: <# <Content Select="./Name" TagRef="Contact"/> #> (<# <Content Select="./Role" TagRef="Contact"/> #>) for <# <Content Select="./LegalName" TagRef="Party"/> #>
+<# <EndRepeat/> #>
+<# <EndRepeat/> #>
+<# <HTML Select="//Agreement/SpecialTermsHtml" Optional="true"/> #>
+<# <Conditional Select="concat(//Agreement/Region,'|',//Agreement/Currency)" Match="EU|EUR"/> #>
+The GDPR Data Processing Addendum applies to this Agreement.
+<# <EndConditional/> #>
+Signed for the Customer: <# <Signature Placeholder="\\s1\\" Hidden="true"/> #>
+Signed for the Vendor: <# <Signature Placeholder="\\s2\\" Hidden="true"/> #>
+<# <endTrackedContent/> #>`;
+  $('example').addEventListener('click', () => {
+    $('in').value = EXAMPLE; placement = null;
+    update();
+  });
+  // For test.html: the security policy forbids eval, so tests reach page state through this.
+  window.ClmPage = { get result() { return result; }, update, example: EXAMPLE, setPlacement: p => { placement = p; } };
+  $('in').value = store('template') || '';
+  $('data').value = store('data') || '';
+  if ($('data').value) $('data-box').open = true;
+  try { placement = JSON.parse(store('placement')) || null; } catch {}
+  update();
+</script>
+</body>
+</html>

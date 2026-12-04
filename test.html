@@ -1,0 +1,680 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>clm-format tests</title>
+<pre id="out"></pre>
+<script>
+  // Open in a browser; the title becomes PASS or FAIL.
+  // The formatter lives inside index.html, so load that page and borrow its ClmFormat.
+  try { ['theme', 'template', 'data', 'placement'].forEach(k => localStorage.removeItem(k)); } catch {} // start clean, whatever was done by hand
+  // Off-screen rather than display:none, so the page has real layout and can take keyboard focus.
+  const boot = Object.assign(document.createElement('iframe'), { src: 'index.html' });
+  boot.style.cssText = 'position:absolute;left:-10000px;top:0;width:1200px;height:800px';
+  boot.onload = () => { window.ClmFormat = boot.contentWindow.ClmFormat; runAll(); };
+  document.body.append(boot);
+
+  function runAll() {
+  const results = [];
+  const t = (name, fn) => { try { fn(); results.push('PASS ' + name); } catch (e) { results.push('FAIL ' + name + ': ' + e.message); } };
+  const eq = (a, b) => { if (a !== b) throw new Error(`\n  got:      ${JSON.stringify(a)}\n  expected: ${JSON.stringify(b)}`); };
+  const f = s => ClmFormat.format(s);
+  const msgs = s => f(s).errors.map(e => e.msg).join(' | ');
+
+  t('smart quotes fixed, block indented', () => {
+    const r = f('<# <Repeat Select=”Person” Tag=”Person” /> #>\n  Name: <# <Content Select=“Name” TagRef=“Person” /> #>\n<# <EndRepeat/> #>');
+    eq(r.text, '<# <Repeat Select="Person" Tag="Person"/> #>\n    Name: <# <Content Select="Name" TagRef="Person"/> #>\n<# <EndRepeat/> #>');
+    eq(r.errors.length, 0);
+  });
+
+  t('nested blocks indent twice', () => eq(
+    f('<# <Repeat Select="//A"/> #>\n<# <Conditional Test="./B"/> #>\nx\n<# <EndConditional/> #>\n<# <EndRepeat/> #>').text,
+    '<# <Repeat Select="//A"/> #>\n    <# <Conditional Test="./B"/> #>\n        x\n    <# <EndConditional/> #>\n<# <EndRepeat/> #>'));
+
+  t('inline conditional keeps its line and depth', () => eq(
+    f('a <# <Conditional Test="//X"/> #>b<# <EndConditional/> #>\nc').text,
+    'a <# <Conditional Test="//X"/> #>b<# <EndConditional/> #>\nc'));
+
+  t('opener and its End tag share a depth (same color)', () => {
+    const r = f('<# <Repeat Select="//A"/> #>\n<# <Group Select="//B" By="./C"/> #>\n<# <EndGroup/> #>\n<# <EndRepeat/> #>');
+    eq(r.lines.map(l => l.parts[0].depth).join(), '0,1,1,0');
+  });
+
+  t('each End tag is linked to its own opener (hover highlight)', () => {
+    const r = f('<# <Repeat Select="//A"/> #>\n<# <Repeat Select="./B"/> #>\n<# <EndRepeat/> #>\n<# <EndRepeat/> #>\n<# <Content Select="//C"/> #>');
+    eq(r.lines.map(l => l.parts[0].pair ?? '-').join(), '1,2,2,1,-');
+  });
+
+  t('> in XPath stays readable', () => eq(
+    f('<# <Conditional Test="number(//F) > 1"/> #>x<# <EndConditional/> #>').text,
+    '<# <Conditional Test="number(//F) > 1"/> #>x<# <EndConditional/> #>'));
+
+  t('pairing errors', () => {
+    eq(msgs('<# <Conditional Test="//X"/> #>'), 'Conditional is never closed (add <# <EndConditional/> #>)');
+    eq(msgs('<# <EndRepeat/> #>'), 'EndRepeat has no matching Repeat');
+    eq(msgs('<# <Repeat Select="//A"/> #><# <Conditional Test="//X"/> #><# <EndRepeat/> #>'), 'Conditional is never closed (found EndRepeat first)');
+  });
+
+  t('attribute rules', () => {
+    eq(msgs('<# <Conditional Select="//X" Match="a" NotMatch="b"/> #><# <EndConditional/> #>'), 'Conditional needs exactly one of Match or NotMatch');
+    eq(msgs('<# <SuppressParagraph/> #>'), 'SuppressParagraph needs Test, or Select with Match/NotMatch');
+    eq(msgs('<# <Content Select="//X" Optional="True"/> #>'), 'Optional must be "true" or "false" (lowercase)');
+    eq(msgs('<# <Content Select="//X" Bogus="1"/> #>'), 'Content has no attribute Bogus');
+    eq(msgs('<# <Content Select="//["/> #>'), 'Select is not valid XPath: //[');
+    eq(msgs('<# <Image Optional="true"/> #>'), 'Image needs Select');
+    eq(msgs('<# <Widget/> #>'), 'Unknown tag <Widget>');
+    if (!/^Invalid XML/.test(msgs('<# <Content Select="x" #>'))) throw new Error('bad XML not flagged');
+    eq(msgs('stray <# here'), 'Unmatched <# or #>');
+  });
+
+  t('every documented example is clean', () => eq(msgs([
+    '<# <Content Select="//Customer_Name" TrackName="Customer_Name" Optional="true"/> #>',
+    '<# <Conditional Select="concat(//Field1,\'|\',//Field2)" Match="Value1|Value2"/> #>x<# <EndConditional/> #>',
+    '<# <Conditional Select="count(//Node)" Match="0"/> #>x<# <EndConditional/> #>',
+    '<# <Image Select="string(\'https://example.com/a.png\')" Height="2" Width="6" Optional="true"/> #>',
+    '<# <Signature Placeholder="\\s1\\" Hidden="true"/> #>',
+    '<# <TrackedContent TrackName="CompanyName" Title="Company Name" Hidden="true"/> #>x<# <EndTrackedContent/> #>',
+    '<# <TableRow Select="//Signatory" Tag="Sig"/> #>\t<# <Content Select="./Name" TagRef="Sig"/> #>',
+  ].join('\n')), ''));
+
+  // Realistic template: TrackedContent > Repeat > Conditional > Group > TableRow (tab cells, SuppressTableRow,
+  // inline Conditional), plus SuppressParagraph, SuppressListItem and a Repeat using TagRef to its parent.
+  // Leading spaces in each line = expected indent (4 per level).
+  const BIG = [
+    '<# <TrackedContent TrackName="Main" Title="Main"/> #>',
+    '    <# <Repeat Select="//Party" Tag="Party"/> #>',
+    '        Party: <# <Content Select="./Name" TagRef="Party"/> #>',
+    '        <# <Conditional Select="./Type" Match="Vendor"/> #>',
+    '            Vendor terms apply.',
+    '            <# <SuppressParagraph Test="not(./Address)"/> #>Address: <# <Content Select="./Address" Optional="true"/> #>',
+    '            <# <Group Select="./LineItem" By="./Category"/> #>',
+    '                Category: <# <Content Select="./GroupName"/> #>',
+    '                <# <TableRow Select="./GroupItems" Tag="Row"/> #><# <Content Select="./Name"/> #>\t<# <SuppressTableRow Select="./Qty" Match="0"/> #><# <Content Select="./Qty"/> #>\t<# <Conditional Test="number(./Price) > 1000"/> #>High<# <EndConditional/> #>',
+    '            <# <EndGroup/> #>',
+    '            1.\t<# <SuppressListItem Select="./Fee" Match=""/> #>Fee: <# <Content Select="./Fee" TagRef="Party" Optional="true"/> #>',
+    '            <# <Repeat Select="./Contact" Tag="Contact"/> #>',
+    '                Contact: <# <Content Select="./Name" TagRef="Contact"/> #> for <# <Content Select="./Name" TagRef="Party"/> #>',
+    '            <# <EndRepeat/> #>',
+    '        <# <EndConditional/> #>',
+    '    <# <EndRepeat/> #>',
+    '<# <EndTrackedContent/> #>',
+  ];
+  const flat = BIG.map(l => l.trimStart());
+
+  t('realistic nested template: indents, tabs kept, no errors', () => {
+    const r = f(flat.join('\n'));
+    eq(r.text, BIG.join('\n'));
+    eq(r.errors.length, 0);
+  });
+
+  t('realistic template already indented (or messily indented) gives same result', () => {
+    eq(f(BIG.join('\n')).text, BIG.join('\n'));
+    eq(f(flat.map((l, i) => ' '.repeat(i % 5) + l).join('\n')).text, BIG.join('\n'));
+  });
+
+  t('realistic template: opener/End pairs line up', () => {
+    const r = f(flat.join('\n'));
+    const first = i => r.lines[i].parts.find(p => p.kind === 'tag');
+    [[0, 16], [1, 15], [3, 14], [6, 9], [11, 13]].forEach(([a, b]) => {
+      eq(first(a).pair, first(b).pair);
+      eq(first(a).depth, first(b).depth);
+    });
+  });
+
+  t('realistic template: deep missing EndRepeat is pinpointed', () => {
+    const broken = flat.filter((_, i) => i !== 13);
+    eq(msgs(broken.join('\n')), 'Repeat is never closed (found EndConditional first)');
+    eq(f(broken.join('\n')).errors[0].line, 12);
+  });
+
+  t('realistic template: crossed End tags flagged', () => {
+    const crossed = [...flat];
+    [crossed[14], crossed[15]] = [crossed[15], crossed[14]];
+    eq(msgs(crossed.join('\n')), 'Conditional is never closed (found EndRepeat first) | EndConditional has no matching Conditional');
+  });
+
+  t('realistic template: bad tag deep inside a table row', () => {
+    const bad = [...flat];
+    bad[8] = bad[8].replace('Match="0"', 'Match="0" NotMatch="1"');
+    eq(msgs(bad.join('\n')), 'SuppressTableRow needs exactly one of Match or NotMatch');
+    eq(f(bad.join('\n')).errors[0].line, 9);
+  });
+
+  t('Load example: exactly its 3 deliberate mistakes, clean once fixed', () => {
+    const ex = boot.contentWindow.ClmPage.example;
+    eq(msgs(ex), 'TrackedContent is never closed (add <# <EndTrackedContent/> #>) | Optional must be "true" or "false" (lowercase) | Unknown tag <endTrackedContent> (did you mean EndTrackedContent? names are case-sensitive)');
+    const fixed = f(ex.replace('Optional="True"', 'Optional="true"').replace('<endTrackedContent/>', '<EndTrackedContent/>'));
+    eq(fixed.errors.length, 0);
+    eq(Math.max(...fixed.lines.map(l => l.indent)), 4);
+    const names = new Set(fixed.lines.flatMap(l => l.parts).map(p => p.name).filter(Boolean));
+    const unused = Object.keys(ClmFormat.TAGS).filter(n => !names.has(n) && n !== 'TableColumn');
+    eq(unused.join(), ''); // every tag type appears (TableColumn can't share a table with TableRow)
+  });
+
+  t('colors: only block pairs get pair colors; plain tags and XPath brackets stay neutral', () => {
+    const d = boot.contentDocument;
+    d.getElementById('in').value = '<# <Repeat Select="//A"/> #>\n<# <Content Select="./B[c(1)]"/> #>\n<# <Conditional Test="./C"/> #>x<# <EndConditional/> #>\n<# <EndRepeat/> #>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    const cls = n => [...d.querySelectorAll(`#out [data-n="${n}"] > span > span:first-child`)].map(s => s.className).join();
+    eq(cls(1), 'b0');        // Repeat
+    eq(cls(2), 'bn');        // Content: neutral, not the depth color
+    eq(cls(3), 'b1,b1');     // Conditional + EndConditional pair
+    eq(cls(4), 'b0');        // EndRepeat matches Repeat
+    eq([...d.querySelectorAll('#out [data-n="2"] .val span')].map(s => s.className).join(), 'xb,xb,xb,xb');
+    const css = d.querySelector('style').textContent;
+    if (/\.b\d \{ color: #f87171|\.b\d \{ color: #f4/.test(css)) throw new Error('a pair color is too close to error red');
+  });
+
+  t('maximize: either panel fills the width, Esc restores, jumping un-hides the output', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    const [inBtn, outBtn] = d.querySelectorAll('.max');
+    const shown = () => [...d.querySelectorAll('#panels > .panel')].map(p => w.getComputedStyle(p).display !== 'none' ? 1 : 0).join('');
+    eq(shown(), '11');
+    outBtn.click(); eq(shown(), '01'); eq(outBtn.getAttribute('aria-pressed'), 'true');
+    outBtn.click(); eq(shown(), '11');
+    inBtn.click();  eq(shown(), '10');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' })); eq(shown(), '11');
+    d.getElementById('in').value = '<# <Bogus/> #>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    inBtn.click(); eq(shown(), '10');
+    d.querySelector('.issue').click(); eq(shown(), '11');
+  });
+
+  t('Suppress tags: own color, tooltip, hover outlines the line they remove', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    d.getElementById('in').value = [
+      '<# <SuppressParagraph Test="not(//A)"/> #>Paragraph text',
+      '1.\t<# <SuppressListItem Select="//B" Match=""/> #>Item',
+      '<# <SuppressTableRow Select="//C" Match="0"/> #>cell\tcell',
+      '<# <SuppressTableColumn Test="not(//D)"/> #>cell',
+      '<# <Content Select="//E"/> #>',
+    ].join('\n');
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    ['paragraph', 'list item', 'table row', 'table column'].forEach((what, i) => {
+      const el = d.querySelector(`#out [data-n="${i + 1}"] [data-scope]`);
+      if (!el) throw new Error(`line ${i + 1} has no scope tag`);
+      eq(el.querySelector('span').className, 'bs');
+      eq(el.title, `Removes this ${what} when the condition is true\nClick to copy this tag`);
+    });
+    eq(d.querySelector('#out [data-n="5"] [data-scope]'), null); // plain Content is not a Suppress tag
+    const el = d.querySelector('#out [data-n="1"] [data-scope]'), line = el.closest('.ln');
+    el.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }));
+    eq(line.classList.contains('scope'), true);
+    el.dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true }));
+    eq(line.classList.contains('scope'), false);
+  });
+
+  t('data context: Select reads from nearest loop, TagRef target, or the table row', () => {
+    const r = f([
+      '<# <Content Select="//Root"/> #>',                                   // 1: no loop
+      '<# <Repeat Select="//P" Tag="P"/> #>',                               // 2
+      '<# <Conditional Test="./X"/> #>',                                    // 3: Conditional is not a loop
+      '<# <Content Select="./Name"/> #>',                                   // 4: -> Repeat P
+      '<# <Repeat Select="./C" Tag="C"/> #>',                               // 5
+      '<# <Content Select="./Name" TagRef="P"/> #>',                        // 6: -> Repeat P (skips C)
+      '<# <TableRow Select="./L" Tag="L"/> #><# <Content Select="./Q"/> #>', // 7: -> TableRow
+      '<# <EndRepeat/> #>', '<# <EndConditional/> #>', '<# <EndRepeat/> #>',
+    ].join('\n'));
+    const tag = (line, i = 0) => r.lines[line - 1].parts.filter(p => p.kind === 'tag')[i];
+    eq(tag(1).ctx, undefined);
+    eq(tag(4).ctx, tag(2).id);
+    eq(tag(6).ctx, tag(2).id);
+    eq(tag(7, 1).ctx, tag(7, 0).id);
+    eq(tag(5).ctx, tag(2).id); // a nested loop reads from its parent loop
+    eq(r.errors.length, 0);
+  });
+
+  t('red: TagRef with no matching Tag is flagged', () => {
+    eq(msgs('<# <Content Select="./A" TagRef="Nope"/> #>'), 'TagRef "Nope" matches no Tag on an enclosing Repeat, TableRow or TableColumn');
+    eq(msgs('<# <Repeat Select="//A" Tag="A"/> #><# <EndRepeat/> #>\n<# <Content Select="./B" TagRef="A"/> #>'),
+       'TagRef "A" matches no Tag on an enclosing Repeat, TableRow or TableColumn'); // loop already closed
+  });
+
+  t('hover any tag: plain tag lights itself and, dashed, the loop it reads from', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    d.getElementById('in').value = '<# <Repeat Select="//P" Tag="P"/> #>\n<# <SuppressParagraph Test="not(./D)"/> #>Date: <# <Content Select="./D" Optional="true"/> #>\n<# <EndRepeat/> #>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    const content = [...d.querySelectorAll('#out [data-n="2"] [data-id]')].pop();
+    const repeatPair = [...d.querySelectorAll('#out [data-pair]')];
+    content.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }));
+    eq(content.classList.contains('hl'), true);
+    eq(repeatPair.map(el => el.classList.contains('ctx')).join(), 'true,true');
+    content.dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true }));
+    eq(content.classList.contains('hl') || repeatPair.some(el => el.classList.contains('ctx')), false);
+  });
+
+  t('click a tag copies it; click a line number copies the line; attributes take the tag tint', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    const copied = [];
+    Object.defineProperty(w.navigator.clipboard, 'writeText', { configurable: true, value: s => (copied.push(s), Promise.resolve()) });
+    d.getElementById('in').value = '<# <Conditional Select=”//R” Match="EU"/> #>\nTerms: <# <Content Select="//T"/> #>\n<# <EndConditional/> #>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    const content = d.querySelector('#out [data-n="2"] [data-id]');
+    content.querySelector('.name').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    const line = d.querySelector('#out [data-n="2"]');
+    line.dispatchEvent(new w.MouseEvent('click', { bubbles: true, clientX: line.getBoundingClientRect().left + 10 }));
+    eq(copied.join(' || '), '<# <Content Select="//T"/> #> || Terms: <# <Content Select="//T"/> #>');
+    const attrColor = n => w.getComputedStyle(d.querySelector(`#out [data-n="${n}"] .attr`)).color;
+    if (attrColor(1) === attrColor(2)) throw new Error('Conditional attributes are not tinted differently from plain tag attributes');
+  });
+
+  t('pure copy: Copy clean has no indentation; Ctrl+C on a selection gives plain text only', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    const copied = [];
+    Object.defineProperty(w.navigator.clipboard, 'writeText', { configurable: true, value: s => (copied.push(s), Promise.resolve()) });
+    d.getElementById('in').value = '<# <Repeat Select=”//P”/> #>\n  Name:   <# <Content Select="./N"/> #>\n<# <EndRepeat/> #>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    d.getElementById('copy').click();
+    const clean = '<# <Repeat Select="//P"/> #>\nName:   <# <Content Select="./N"/> #>\n<# <EndRepeat/> #>';
+    eq(copied[0], clean);
+
+    const range = d.createRange();
+    range.setStartBefore(d.querySelector('#out [data-n="1"]'));
+    range.setEndAfter(d.querySelector('#out [data-n="3"]'));
+    w.getSelection().removeAllRanges(); w.getSelection().addRange(range);
+    const data = new w.DataTransfer();
+    const ev = new w.ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true });
+    d.querySelector('#out [data-n="2"]').dispatchEvent(ev);
+    eq(ev.defaultPrevented, true);
+    eq(data.getData('text/plain'), clean);
+    eq(data.types.includes('text/html'), false);
+    w.getSelection().removeAllRanges();
+  });
+
+  // ---------- RED: missing configuration ----------
+  t('red: every tag missing its required attribute is flagged', () => {
+    for (const [name, spec] of Object.entries(ClmFormat.TAGS)) {
+      if (!spec.req && !spec.cond) continue;
+      if (!/needs/.test(msgs(`<# <${name}/> #>`))) throw new Error(`<${name}/> not flagged`);
+    }
+  });
+
+  t('red: empty / malformed config values', () => {
+    eq(msgs('<# <Content Select=""/> #>'), 'Select is empty');
+    eq(msgs('<# <Content Select="   "/> #>'), 'Select is empty');
+    eq(msgs('<# <Content Select="//X" Optional=""/> #>'), 'Optional must be "true" or "false" (lowercase)');
+    eq(msgs('<# <Image Select="//X" Width="big" Height="-1"/> #>'), 'Width must be a positive number of inches | Height must be a positive number of inches');
+    const tn = 'TrackName must start with a letter, use only letters, digits, spaces, periods and _, and not start with "XML"';
+    eq(msgs('<# <Content Select="//X" TrackName="1abc"/> #>'), tn);
+    eq(msgs('<# <Content Select="//X" TrackName="XMLName"/> #>'), tn);
+    eq(msgs('<# <Content Select="//X" TrackName="Bad-Name"/> #>'), tn);
+    eq(msgs('<# <EndRepeat Select="//X"/> #>'), 'EndRepeat has no attribute Select | EndRepeat has no matching Repeat');
+  });
+
+  t('red: wrong case gets a hint', () => {
+    eq(msgs('<# <content Select="//X"/> #>'), 'Unknown tag <content> (did you mean Content? names are case-sensitive)');
+    eq(msgs('<# <Content select="//X"/> #>'), 'Content has no attribute select (did you mean Select?) | Content needs Select');
+  });
+
+  t('red: broken tag shapes', () => {
+    for (const s of ['<# #>', '<# <Content Select="x" Select="y"/> #>', '<# <Content Select="x"/><Content Select="y"/> #>',
+                     '<# Content Select="x" #>', '<# <Content Select=x/> #>', '<# <a:Content Select="x"/> #>'])
+      if (!/^Invalid XML/.test(msgs(s))) throw new Error(`not flagged as invalid XML: ${s} -> ${msgs(s)}`);
+    eq(msgs('<# <Content Select="//X">text</Content> #>'), 'Content must be self-closing: <Content .../>');
+  });
+
+  t('red: missing #> does not swallow the next tag', () => {
+    const r = f('<# <Content Select="//A"/>\n<# <Content Select="//B"/> #>');
+    eq(msgs('<# <Content Select="//A"/>\n<# <Content Select="//B"/> #>'), 'Unmatched <# or #>');
+    eq(r.lines[1].parts[0].name, 'Content');
+  });
+
+  t('red: curly single quotes inside XPath literals are fixed', () => {
+    const r = f('<# <Conditional Test=“//F[text() = ‘A’]”/> #>x<# <EndConditional/> #>');
+    eq(r.text, '<# <Conditional Test="//F[text() = \'A\']"/> #>x<# <EndConditional/> #>');
+    eq(r.errors.length, 0);
+  });
+
+  // ---------- RED: hostile input ----------
+  t('red: DOCTYPE / entity bombs are refused before parsing', () => {
+    const msg = 'DOCTYPE, entities, comments and <? ?> are not allowed in a tag';
+    eq(msgs('<# <!DOCTYPE c [<!ENTITY x "boom">]><Content Select="&x;"/> #>'), msg);
+    eq(msgs('<# <!DOCTYPE l [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><Content Select="&b;"/> #>'), msg);
+    eq(msgs('<# <!DOCTYPE c SYSTEM "file:///etc/passwd"><Content Select="x"/> #>'), msg);
+    eq(msgs('<# <?xml version="1.0"?><Content Select="x"/> #>'), msg);
+    eq(msgs('<# <Content Select="x"/><!-- hi --> #>'), msg);
+  });
+
+  t('red: thousands of unclosed <# stay fast', () => {
+    const t0 = performance.now();
+    const r = f('<# '.repeat(50000) + 'x'.repeat(100000));
+    const ms = performance.now() - t0;
+    if (ms > 1000) throw new Error(`took ${ms | 0} ms`);
+    eq(r.errors.length > 0, true);
+  });
+
+  t('red: 1000-deep nesting stays fast and correct', () => {
+    const n = 1000;
+    const src = '<# <Repeat Select="./A"/> #>\n'.repeat(n) + 'x\n' + '<# <EndRepeat/> #>\n'.repeat(n);
+    const t0 = performance.now();
+    const r = f(src);
+    const ms = performance.now() - t0;
+    if (ms > 3000) throw new Error(`took ${ms | 0} ms`);
+    eq(r.errors.length, 0);
+    eq(r.lines[n].indent, n);
+  });
+
+  t('red: huge single value is handled', () => {
+    const r = f(`<# <Content Select="//${'A/'.repeat(20000)}B"/> #>`);
+    eq(r.errors.length, 0);
+  });
+
+  t('fixes: each fixable issue carries a label and an exact edit', () => {
+    const fix = s => { const e = f(s).errors[0]; return e.fix && [e.fix.label, ClmFormat.applyFix(s, e.fix.edit)]; };
+    eq(fix('<# <Content Select="//A" Optional="True"/> #>').join(' => '), 'Change to true => <# <Content Select="//A" Optional="true"/> #>');
+    eq(fix('x <# <content Select="//A"/> #> y').join(' => '), 'Rename to Content => x <# <Content Select="//A"/> #> y');
+    eq(fix('<# <Content select="//A"/> #>').join(' => '), 'Rename to Select => <# <Content Select="//A"/> #>');
+    eq(fix('<# <Content Select="//A" Bogus="1"/> #>').join(' => '), 'Remove Bogus => <# <Content Select="//A"/> #>');
+    eq(fix('a\n<# <EndRepeat/> #>\nb').join(' => '), 'Remove this EndRepeat => a\n\nb');
+    eq(fix('<# <Repeat Select="//A"/> #>\nx').join(' => '), 'Add <EndRepeat/> at the end => <# <Repeat Select="//A"/> #>\nx\n<# <EndRepeat/> #>');
+    eq(fix('<# <Repeat Select="//A"/> #>\n<# <Conditional Test="b"/> #>\nx\n<# <EndRepeat/> #>')[1],
+      '<# <Repeat Select="//A"/> #>\n<# <Conditional Test="b"/> #>\nx\n<# <EndConditional/> #>\n<# <EndRepeat/> #>');
+    eq(fix('<# <Content Select="//A["/> #>'), undefined); // no guessing at XPath
+    eq(fix('<# <Content Select="//A" Optional="yes"/> #>'), undefined);
+  });
+
+  t('Fix all: Load example ends clean with a single EndTrackedContent', () => {
+    const ex = boot.contentWindow.ClmPage.example, r = ClmFormat.fixAll(ex);
+    eq(r.count, 2);
+    eq(f(r.text).errors.length, 0);
+    eq(r.text.match(/EndTrackedContent/g).length, 1);
+    eq(ClmFormat.fixAll('<# <Repeat Select="//A"/> #>\n<# <Group Select="x" By="y"/> #>').text.endsWith('<# <EndGroup/> #>\n<# <EndRepeat/> #>'), true);
+  });
+
+  t('auto-fixed counts: quotes, Word spaces, tidied tags, re-indented lines', () => {
+    const r = f('  <# <Content Select=”//A”  /> #>\n<# <Content Select="//B"/> #>\nplain');
+    eq(JSON.stringify(r.fixed), '{"quotes":2,"nbsp":1,"tags":1,"lines":1}');
+    eq(JSON.stringify(f('<# <Content Select="//B"/> #>').fixed), '{"quotes":0,"nbsp":0,"tags":0,"lines":0}');
+  });
+
+  t('UI: Fix button edits the input, Fix all clears everything, auto-fix note shows', () => {
+    const d = boot.contentDocument, w = boot.contentWindow, ta = d.getElementById('in');
+    ta.value = '<# <Content Select=”//A” Optional="True"/> #>\n<# <Repeat Select="//B"/> #>';
+    ta.dispatchEvent(new Event('input'));
+    eq(d.getElementById('s-fixed').hidden, false);
+    eq(d.querySelector('#s-fixed b').textContent, '2 curly quotes · 1 tag tidied');
+    eq(d.querySelector('[data-all]').textContent, 'Fix all (2)');
+    d.querySelector('.fix[data-fix="0"]').click();
+    eq(ta.value.split('\n')[0], '<# <Content Select="//A" Optional="true"/> #>');
+    eq(d.querySelectorAll('.issue').length, 1);
+    d.querySelector('[data-all]').click();
+    eq(w.ClmPage.result.errors.length, 0);
+    eq(d.getElementById('status').innerHTML, '');
+    ta.value = '<# <Content Select="//A"/> #>'; ta.dispatchEvent(new Event('input'));
+    eq(d.getElementById('s-fixed').hidden, true);
+  });
+
+  t('more fixes: self-closing, Match+NotMatch (click only), the one TagRef it could mean', () => {
+    const first = s => f(s).errors[0].fix;
+    const sc = '<# <Content Select="//A">x</Content> #>';
+    eq(first(sc).label, 'Make self-closing');
+    eq(ClmFormat.applyFix(sc, first(sc).edit), '<# <Content Select="//A"/> #>');
+    const both = '<# <Conditional Select="//A" Match="x" NotMatch="y"/> #>z<# <EndConditional/> #>';
+    eq(first(both).label, 'Remove NotMatch (keep Match)');
+    eq(first(both).ask, true);
+    eq(ClmFormat.fixAll(both).count, 0); // a guess: never applied by Fix all
+    const ref = '<# <Repeat Select="//P" Tag="Party"/> #>\n<# <Content Select="./N" TagRef="Pary"/> #>\n<# <EndRepeat/> #>';
+    eq(first(ref).label, 'Change TagRef to Party');
+    eq(f(ClmFormat.applyFix(ref, first(ref).edit)).errors.length, 0);
+    const two = '<# <Repeat Select="//P" Tag="A"/> #>\n<# <Repeat Select="./Q" Tag="B"/> #>\n<# <Content Select="." TagRef="C"/> #>\n<# <EndRepeat/> #>\n<# <EndRepeat/> #>';
+    eq(f(two).errors[0].fix, undefined); // two loops: no guessing
+  });
+
+  const DATA = `<Agreement><Number>A-100</Number>
+    <Parties><Party><LegalName>Acme</LegalName><VendorID>V1</VendorID><Contacts><Contact><Name>Kim</Name></Contact></Contacts></Party></Parties>
+    <Orders><LineItem><Category>X</Category></LineItem></Orders></Agreement>`;
+  t('sample data: misspelled fields are flagged in the right context; values feed the tooltip', () => {
+    const tpl = [
+      '<# <Content Select="//Agreement/Number"/> #>',                       // 1 found
+      '<# <Repeat Select="//Parties/Party" Tag="Party"/> #>',                // 2 found
+      '<# <Content Select="./VendorId"/> #>',                                // 3 wrong case
+      '<# <Content Select="./Missing" Optional="true"/> #>',                 // 4 optional: fine
+      '<# <Repeat Select="./Contacts/Contact"/> #>',                         // 5
+      '<# <Content Select="./Name"/> #> <# <Content Select="./LegalName"/> #>', // 6 Name found; LegalName is on Party, not Contact
+      '<# <Content Select="./LegalName" TagRef="Party"/> #>',               // 7 TagRef: Party context, found
+      '<# <EndRepeat/> #>', '<# <EndRepeat/> #>',
+      '<# <Group Select="//Orders/LineItem" By="./Category"/> #>',          // 10
+      '<# <Content Select="./GroupName"/> #>',                               // 11 inside Group: not checked
+      '<# <EndGroup/> #>',
+      '<# <Content Select="count(//Party)"/> #>',                            // 13 a number: fine
+    ].join('\n');
+    const r = f(tpl), d = ClmFormat.checkData(r, DATA);
+    eq(d.warnings.map(w => `${w.line}: ${w.msg}`).join(' | '),
+      '3: Content Select finds nothing in the sample data: ./VendorId (did you mean VendorID?) | 6: Content Select finds nothing in the sample data: ./LegalName');
+    const val = line => d.values.get(r.lines[line - 1].parts.find(p => p.kind === 'tag').id);
+    eq([val(1), val(7), val(13)].join(), 'A-100,Acme,1');
+    eq(ClmFormat.checkData(r, '<a><b></a>').error, 'Sample data is not valid XML');
+    eq(/not allowed/.test(ClmFormat.checkData(r, '<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>').error), true);
+  });
+
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const DOCX_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>
+    <w:p><w:r><w:t>Items: </w:t></w:r><w:r><w:t xml:space="preserve">&lt;# &lt;Content Sel</w:t></w:r><w:r><w:t>ect="//A"/&gt; #&gt;</w:t></w:r></w:p>
+    <w:tbl><w:tr><w:tc><w:p><w:r><w:t>&lt;# &lt;TableRow Select="//R"/&gt; #&gt;Name</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Qty</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>&lt;# &lt;SuppressListItem Test="x"/&gt; #&gt;Item</w:t></w:r></w:p>
+    <w:p><w:r><w:t>&lt;# &lt;SuppressTableRow Test="x"/&gt; #&gt;not in a table</w:t></w:r><w:r><w:tab/><w:t>after tab</w:t></w:r></w:p>
+    <w:sdt><w:sdtContent><w:p><w:r><w:t>&lt;# &lt;SuppressListItem Test="y"/&gt; #&gt;not a list</w:t></w:r></w:p></w:sdtContent></w:sdt>
+    <w:p><w:del><w:r><w:delText>deleted</w:delText></w:r></w:del><w:ins><w:r><w:t>inserted</w:t></w:r></w:ins></w:p>
+  </w:body></w:document>`;
+  t('Word: paragraphs and table rows become lines; split runs join; table and list placement is checked', () => {
+    const doc = ClmFormat.docxText(DOCX_XML);
+    eq(doc.text, 'Items: <# <Content Select="//A"/> #>\n<# <TableRow Select="//R"/> #>Name\tQty\n<# <SuppressListItem Test="x"/> #>Item\n<# <SuppressTableRow Test="x"/> #>not in a table\tafter tab\n<# <SuppressListItem Test="y"/> #>not a list\ninserted');
+    eq(doc.placement.map(p => (p.table ? 'T' : '-') + (p.list ? 'L' : '-')).join(' '), '-- T- -L -- -- --');
+    eq(ClmFormat.checkPlacement(f(doc.text), doc.placement).map(x => x.line + ': ' + x.msg).join(' | '),
+      '4: SuppressTableRow must be inside a Word table; in the .docx this line is not | 5: SuppressListItem must be inside a Word numbered or bulleted list; in the .docx this line is not');
+  });
+
+  t('UI: sample data warnings, tooltip value, Word placement flag in the issues list', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    d.getElementById('in').value = '<# <Content Select="//Agreement/Number"/> #>\n<# <Content Select="//Agreement/Numbr"/> #>';
+    d.getElementById('data').value = DATA;
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    eq(d.querySelector('#summary b').textContent, 'Clean · 1 warning');
+    eq(d.querySelector('.issue.note span').textContent.startsWith('DataContent Select finds nothing'), true);
+    eq(d.querySelector('#out [data-n="1"] [data-id]').title.includes('Sample data: A-100'), true);
+    d.getElementById('data').value = '';
+    w.ClmPage.setPlacement([{ table: false, list: false }]);
+    d.getElementById('in').value = '<# <TableRow Select="//R"/> #>x';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    eq(d.querySelector('.issue.note .kind').textContent, 'Word');
+    eq(d.getElementById('s-word').hidden, false);
+    d.getElementById('in').value = 'a\nb'; d.getElementById('in').dispatchEvent(new Event('input')); // line count changed
+    eq(d.getElementById('s-word').hidden, true);
+  });
+
+  t('saved: the template and sample data survive a reload (stored on every change)', () => {
+    const d = boot.contentDocument;
+    d.getElementById('in').value = 'keep me'; d.getElementById('data').value = '<a/>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    eq([localStorage.getItem('template'), localStorage.getItem('data')].join(), 'keep me,<a/>');
+  });
+
+  t('large templates re-check after a pause, not on every keystroke', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    d.getElementById('in').value = 'x\n'.repeat(15000);
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    eq(w.ClmPage.result.lines.length < 15000, true); // not yet
+    w.ClmPage.update();
+    eq(w.ClmPage.result.lines.length, 15001);
+  });
+
+  t('keyboard: arrows move through tags (lit like hover), Enter copies, Esc returns', () => {
+    const d = boot.contentDocument, w = boot.contentWindow, out = d.getElementById('out'), copied = [];
+    Object.defineProperty(w.navigator.clipboard, 'writeText', { configurable: true, value: s => (copied.push(s), Promise.resolve()) });
+    d.getElementById('in').value = '<# <Repeat Select="//P"/> #>\n<# <Content Select="./N"/> #>\n<# <EndRepeat/> #>';
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    w.focus(); out.focus();
+    const key = k => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true }));
+    key('ArrowRight'); eq(d.activeElement.dataset.id, '1');
+    eq(d.querySelectorAll('#out .hl').length, 2); // Repeat and its EndRepeat
+    key('ArrowRight'); eq(d.activeElement.getAttribute('role'), 'button');
+    key('Enter'); eq(copied.pop(), '<# <Content Select="./N"/> #>');
+    key('ArrowLeft'); key('ArrowLeft'); eq(d.activeElement.dataset.id, '1'); // stops at the first
+    key('Escape'); eq(d.activeElement, out);
+  });
+
+  t('indent guides per level; table cells line up; SuppressTableColumn lights its column', () => {
+    const d = boot.contentDocument, w = boot.contentWindow;
+    d.getElementById('in').value = [
+      '<# <Repeat Select="//P"/> #>', '<# <Conditional Test="x"/> #>', 'deep', '<# <EndConditional/> #>',
+      'Item\tQty\tNote',
+      '<# <TableRow Select="./R"/> #><# <Content Select="./I"/> #>\t<# <SuppressTableColumn Test="y"/> #><# <Content Select="./Q"/> #>\tn',
+      '<# <EndRepeat/> #>'].join('\n');
+    d.getElementById('in').dispatchEvent(new Event('input'));
+    eq(d.querySelectorAll('#out [data-n="3"] .g').length, 2);
+    eq([...d.querySelectorAll('#out [data-n="3"] .g')].map(g => g.className).join(), 'g g0,g g1');
+    eq(d.querySelectorAll('#out [data-n="5"] .cell').length, 3);
+    const tag = d.querySelector('#out [data-n="6"] [data-scope="table column"]');
+    tag.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }));
+    eq([...d.querySelectorAll('#out .cell.scope')].map(c => c.closest('.ln').dataset.n + ':' + c.dataset.c).join(), '5:1,6:1');
+    eq(d.querySelector('#out [data-n="6"]').classList.contains('scope'), false); // the column, not the row
+    tag.dispatchEvent(new w.MouseEvent('mouseout', { bubbles: true }));
+    eq(d.querySelectorAll('#out .cell.scope').length, 0);
+    eq(d.querySelector('#out [data-n="5"]').textContent.trim(), 'Item\tQty\tNote'); // copy keeps tabs
+  });
+
+  t('narrow window: layout stacks and buttons keep their names', () => {
+    const d = boot.contentDocument;
+    const css = d.querySelector('style').textContent;
+    eq(/@media \(max-width: 900px\)/.test(css), true);
+    eq([...d.querySelectorAll('header button')].every(b => (b.getAttribute('aria-label') || b.textContent).trim()), true);
+  });
+
+  t('privacy: the page says nothing leaves the browser, and its security policy forbids sending data', () => {
+    const d = boot.contentDocument;
+    eq(d.querySelector('header .local').textContent, 'Runs locally');
+    const csp = d.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+    for (const rule of ["connect-src 'none'", "form-action 'none'", "default-src 'self'"])
+      if (!csp.includes(rule)) throw new Error('security policy is missing ' + rule);
+  });
+
+  // Section 508 / WCAG 2 AA: every visible piece of text, in both themes, at rest and highlighted, is 4.5:1 or better.
+  t('a11y: all text meets 4.5:1 contrast in light and dark, at rest and on hover', () => {
+    const d = boot.contentDocument, w = boot.contentWindow, root = d.documentElement;
+    d.getElementById('example').click();
+    const rgba = c => { const n = c.match(/[\d.]+/g).map(Number); return c.startsWith('color(') ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1]; };
+    const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3])).concat(1);
+    const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const bgOf = el => { // stack backgrounds from the page down to the element
+      const chain = []; for (let e = el; e && e.nodeType === 1; e = e.parentElement) chain.unshift(e);
+      return chain.reduce((acc, e) => over(rgba(w.getComputedStyle(e).backgroundColor), acc), [255, 255, 255, 1]);
+    };
+    const bad = [];
+    const check = label => {
+      const els = [...d.querySelectorAll('header *, .summary *, .cap *, #out *, #status *, footer.site *')]
+        .filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && !e.disabled && !e.closest("[hidden]"));
+      if (els.length < 100) throw new Error(`only ${els.length} text elements found; is the page rendered?`);
+      for (const e of els) {
+        const r = ratio(over(rgba(w.getComputedStyle(e).color), bgOf(e)), bgOf(e));
+        if (r < 4.5) bad.push(`${label}: "${e.textContent.trim().slice(0, 20)}" (${e.className || e.tagName}) ${r.toFixed(2)}`);
+      }
+      for (const ln of [d.querySelector('.ln'), d.querySelector('.ln.has-err')]) {
+        const r = ratio(rgba(w.getComputedStyle(ln, '::before').color), bgOf(ln));
+        if (r < 4.5) bad.push(`${label}: line number ${ln.dataset.n} ${r.toFixed(2)}`);
+      }
+    };
+    for (const theme of ['light', 'dark']) {
+      root.dataset.theme = theme;
+      check(theme);
+      d.querySelectorAll('#out [data-id]').forEach(e => e.classList.add('hl'));
+      check(theme + ' hover');
+      d.querySelectorAll('#out [data-id]').forEach(e => e.classList.remove('hl'));
+    }
+    delete root.dataset.theme;
+    if (bad.length) throw new Error(`${bad.length} low-contrast:\n  ` + [...new Set(bad)].slice(0, 15).join('\n  '));
+  });
+
+  t('theme button cycles Auto, Light, Dark', () => {
+    const d = boot.contentDocument, b = d.getElementById('theme'), root = d.documentElement;
+    eq(b.textContent, 'Auto');
+    b.click(); eq([b.textContent, root.dataset.theme, boot.contentWindow.getComputedStyle(root).colorScheme].join(), 'Light,light,light');
+    b.click(); eq([b.textContent, root.dataset.theme].join(), 'Dark,dark');
+    eq(b.querySelector('use').getAttribute('href'), '#i-dark'); // moon icon
+    b.click(); eq([b.textContent, root.dataset.theme ?? 'none'].join(), 'Auto,none');
+  });
+
+  t('a11y: keyboard reaches everything clickable; every control has a distinct spoken name', () => {
+    const d = boot.contentDocument;
+    d.getElementById('example').click();
+    const ctl = [...d.querySelectorAll('button, textarea, [tabindex="0"]')].filter(e => !e.disabled && !e.closest('[hidden]'));
+    const name = e => e.getAttribute('aria-label') || e.textContent.trim();
+    const names = ctl.map(name);
+    eq(names.filter(n => !n).length, 0);
+    eq(names.filter((n, i) => names.indexOf(n) !== i).join(), ''); // no two controls sound the same
+    eq(d.getElementById('out').tabIndex, 0);                          // scrollable output is focusable
+    eq(d.getElementById('theme').getAttribute('aria-label'), 'Color theme: Auto');
+    const jump = d.querySelector('.issue .jump');
+    eq(jump.tagName, 'BUTTON');                                        // Enter/Space work natively
+    jump.click();
+    eq(d.querySelector(`#out [data-n="${jump.closest('.issue').dataset.line}"]`).classList.contains('flash'), true);
+  });
+
+  // HTML injection: drive the real page in an iframe with hostile pastes; nothing may become live HTML.
+  const PAYLOADS = [
+    '<img src=x onerror="parent.pwned=1"> <script>parent.pwned=1<\/script> <iframe src="javascript:parent.pwned=1"></iframe>',
+    `<# <Content Select="//a[text()='&quot;&gt;&lt;img src=x onerror=parent.pwned=1&gt;']"/> #>`,
+    '<# <Content Select="x" onclick="parent.pwned=1" <img src=x onerror=parent.pwned=1> #>',
+    '<# <Content Select="\'&quot; onmouseover=&quot;parent.pwned=1"/> #>',
+    '<# <img src="x" onerror="parent.pwned=1"/> #>',
+    '<# <Content Select="//X[" title="\\" onmouseover=parent.pwned=1"/> #>',
+    '#> <img src=x onerror=parent.pwned=1> <#',
+  ];
+  function injectionTest(done) {
+    const frame = Object.assign(document.createElement('iframe'), { src: 'index.html', hidden: true });
+    frame.onload = () => {
+      const d = frame.contentDocument, live = [];
+      for (const p of PAYLOADS) {
+        d.getElementById('in').value = p;
+        d.getElementById('in').dispatchEvent(new Event('input'));
+        for (const el of d.querySelectorAll('#out *, #status *'))
+          if (/^(IMG|SCRIPT|IFRAME)$/.test(el.tagName) || [...el.attributes].some(a => /^on/i.test(a.name))) live.push(`${el.outerHTML} from ${p}`);
+      }
+      setTimeout(() => {
+        results.push(live.length || window.pwned ? `FAIL red: hostile paste became live HTML: ${live.join('; ') || 'pwned flag set'}` : 'PASS red: hostile pastes stay inert text in output and error list');
+        done();
+      }, 500);
+    };
+    document.body.append(frame);
+  }
+
+  // Build a minimal .docx: a zip holding word/document.xml, deflated, so readDocx's real path runs.
+  async function makeDocx(xml) {
+    const raw = new TextEncoder().encode(xml), name = new TextEncoder().encode('word/document.xml');
+    const data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    const crc = (() => { let c, crc = -1; for (const b of raw) { c = (crc ^ b) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ -1) >>> 0; })();
+    const head = (sig, central) => { const h = new DataView(new ArrayBuffer(central ? 46 : 30)); let o = 0;
+      h.setUint32(o, sig, true); o += 4; if (central) { h.setUint16(o, 20, true); o += 2; }
+      h.setUint16(o, 20, true); h.setUint16(o + 4, 8, true); h.setUint32(o + 10, crc, true); h.setUint32(o + 14, data.length, true); h.setUint32(o + 18, raw.length, true); h.setUint16(o + 22, name.length, true);
+      return new Uint8Array(h.buffer); };
+    const local = head(0x04034b50), central = head(0x02014b50, true), end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true);
+    end.setUint32(12, central.length + name.length, true); end.setUint32(16, local.length + name.length + data.length, true);
+    return new Blob([local, name, data, central, name, end.buffer]).arrayBuffer();
+  }
+  async function docxTest(done) {
+    try {
+      const doc = await ClmFormat.readDocx(await makeDocx(DOCX_XML));
+      eq(doc.text.split('\n').length, 6);
+      eq(doc.placement[1].table, true);
+      let msg = '';
+      try { await ClmFormat.readDocx(new TextEncoder().encode('not a zip').buffer); } catch (e) { msg = e.message; }
+      eq(msg, 'This is not a .docx file');
+      results.push('PASS Word: a real deflated .docx opens through the browser\'s own unzip');
+    } catch (e) { results.push('FAIL Word: a real deflated .docx opens: ' + e.message); }
+    done();
+  }
+
+  async function networkTest(done) {
+    let blocked = false;
+    try { await boot.contentWindow.fetch('/sitemap.xml'); } catch { blocked = true; }
+    results.push(blocked ? 'PASS privacy: the browser refuses any network request from the page' : 'FAIL privacy: the page was able to make a network request');
+    done();
+  }
+
+  networkTest(() => docxTest(() => injectionTest(() => {
+    document.getElementById('out').textContent = results.join('\n');
+    document.title = results.some(r => r.startsWith('FAIL')) ? 'FAIL' : 'PASS';
+    try { ['theme', 'template', 'data', 'placement'].forEach(k => localStorage.removeItem(k)); } catch {} // leave no test text behind
+  })));
+  }
+</script>
